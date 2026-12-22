@@ -95,7 +95,7 @@ jobs:
               echo "runtime_packaging=false" >> "$GITHUB_OUTPUT"
             fi
 
-            if echo "$files" | grep -qE '^(runtime/docs/|runtime/internal/verify/|console/src/data/inspector-known-limits\.json|runtime/scripts/check-[a-z-]+\.py|runtime/scripts/verify_opmap\.py)'; then
+            if echo "$files" | grep -qE '^(runtime/docs/|runtime/dockerhub/|runtime/internal/verify/|console/src/data/inspector-known-limits\.json|runtime/scripts/check-[a-z-]+\.py|runtime/scripts/verify_opmap\.py)'; then
               echo "docs=true" >> "$GITHUB_OUTPUT"
             else
               echo "docs=false" >> "$GITHUB_OUTPUT"
@@ -138,11 +138,24 @@ jobs:
       - name: Parity counts, verify depth, and service scope
         run: |
           python3 runtime/scripts/check-docs-parity-sync.py
+          python3 runtime/scripts/check-public-messaging-sync.py
           python3 runtime/scripts/check-verify-depth.py
           python3 runtime/scripts/check-verify-scenarios.py
           python3 runtime/scripts/verify_opmap.py
           python3 runtime/scripts/check-inspector-limit-index.py
           python3 runtime/scripts/check-docs-service-scope.py
+
+  docs-mirror:
+    name: Docs mirror
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build docs mirror
+        working-directory: runtime
+        run: bash scripts/build-docs-mirror.sh
+      - name: Smoke — files, hygiene, internal links
+        working-directory: runtime
+        run: bash scripts/smoke-docs-mirror.sh
 
   scripts:
     name: Script unit tests
