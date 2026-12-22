@@ -100,7 +100,7 @@ async function main() {
   );
   await waitFor(consoleURL);
 
-  const smokeScript = path.join(repoRoot, 'cursor', 'scripts', 'run-console-v2-smoke.mjs');
+  const smokeScript = path.join(repoRoot, 'runtime', 'scripts', 'run-console-v2-smoke.mjs');
   const smoke = spawn('node', [smokeScript, '--base', consoleURL], {
     cwd: repoRoot,
     stdio: 'inherit',
