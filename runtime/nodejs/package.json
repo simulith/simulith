@@ -4,7 +4,7 @@
   "description": "Bundled AWS SDK v3 modules for Node.js Lambdas invoked by Simulith",
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "3.750.0",
-    "@aws-sdk/client-dynamodb": "3.750.0",
+    "@aws-sdk/client-dynamodb": "3.1196.0",
     "@aws-sdk/lib-dynamodb": "3.750.0"
   }
 }
