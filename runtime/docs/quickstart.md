@@ -49,7 +49,7 @@ State persists in SQLite. Developer commands: seed, reset, snapshot — see [per
 | Path | You need |
 | --- | --- |
 | **Docker** (recommended) | Docker Desktop or Engine |
-| **Native (from source)** | Go 1.24+ ([go.dev/dl](https://go.dev/dl/)) and a monorepo checkout — see [Appendix: native](#appendix-native-from-source) |
+| **Native (from source)** | Go 1.25+ ([go.dev/dl](https://go.dev/dl/)) and a monorepo checkout — see [Appendix: native](#appendix-native-from-source) |
 
 For the **smoke test** below:
 
@@ -250,7 +250,7 @@ Container-specific config: [docker.md](docker.md).
 | AWS CLI errors | Install AWS CLI v2; set `--region us-east-1` and `--endpoint-url` on every command |
 | SSM `ValidationException` … must begin with a forward slash` (Git Bash) | MSYS rewrites `/app/...` to `C:/Program Files/Git/app/...`. Before AWS CLI: `export MSYS2_ARG_CONV_EXCL="*"` or `export MSYS_NO_PATHCONV=1` |
 | Docker health check fails | See [docker.md](docker.md) |
-| `go: command not found` (native path only) | Install Go 1.24+, reopen terminal |
+| `go: command not found` (native path only) | Install Go 1.25+, reopen terminal |
 
 ---
 

@@ -4,7 +4,7 @@ WORKDIR /deps
 COPY nodejs/package.json nodejs/package-lock.json ./
 RUN npm ci --omit=dev
 
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS builder
 
 # Provided by Docker buildx for multi-arch builds; empty on a classic
 # `docker build`, which makes the Go build target the native platform.
