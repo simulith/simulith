@@ -1,0 +1,53 @@
+# Curated user docs copied to the public simulith-docs mirror.
+# One path relative to runtime/docs/ per line. Lines starting with # are ignored.
+# Root-level files: prefix with @/ (monorepo root), e.g. @/CHANGELOG.md
+# Excluded by design: CHANGELOG.md, aws-parity-overview.md, trust-bundle.md,
+# release.md, protocol.md, smithy-contracts.md (maintainer-only).
+
+quickstart.md
+using-simulith.md
+architecture.md
+service-depth-tiers.md
+ec2.md
+docker.md
+github-actions.md
+external-benchmarks.md
+top10-benchmarks.md
+per-service-external-benchmarks.md
+console.md
+console-workshop.md
+cost-explorer.md
+admin-api.md
+dynamodb.md
+sqs.md
+ssm.md
+s3.md
+lambda.md
+apigateway.md
+secretsmanager.md
+cognito.md
+ses.md
+sns.md
+eventbridge.md
+vpc.md
+ebs.md
+rds.md
+iam.md
+kms.md
+route53.md
+acm.md
+cloudfront.md
+cloudformation.md
+cloudwatch.md
+cloudwatch-metrics.md
+cloudwatch-alarms.md
+cloudwatch-dashboards.md
+aws-cli-examples.md
+sdk-examples.md
+terraform-integration.md
+serverless-integration.md
+compatibility.md
+compatibility-matrix.md
+persistence.md
+seed.md
+snapshot.md
