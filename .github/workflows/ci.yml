@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GOTOOLCHAIN: auto
+
 # Only the newest push to a PR keeps a runner. A main run is never cancelled
 # once it has started.
 concurrency:
@@ -181,7 +184,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.24"
+          go-version: "1.25"
           cache-dependency-path: runtime/go.sum
       - name: Login to Docker Hub (optional, rate limits only)
         if: env.DOCKERHUB_USERNAME != ''
@@ -228,7 +231,7 @@ jobs:
         run: npm run test:inspector
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.24"
+          go-version: "1.25"
           cache-dependency-path: runtime/go.sum
       - name: Console panel SDK smoke
         working-directory: console
@@ -261,7 +264,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.24"
+          go-version: "1.25"
           cache-dependency-path: runtime/go.sum
       - name: Pre-pull Postgres RDS sidecar image
         run: docker pull postgres:15-alpine
@@ -296,7 +299,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.24"
+          go-version: "1.25"
           cache-dependency-path: runtime/go.sum
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: parity_setup_buildx
@@ -347,7 +350,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.24"
+          go-version: "1.25"
           cache-dependency-path: runtime/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

@@ -17,7 +17,7 @@ aws --endpoint-url http://127.0.0.1:4566 --region us-east-1 dynamodb list-tables
 
 Any credentials work against the local endpoint. For the Console, seeded demo data, Compose files, and the native (from source) path, follow the [quickstart](runtime/docs/quickstart.md).
 
-Build from source (Go 1.24+):
+Build from source (Go 1.25+):
 
 ```bash
 cd runtime

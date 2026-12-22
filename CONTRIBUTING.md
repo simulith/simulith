@@ -19,7 +19,7 @@ Thanks for your interest. Please read this page first. It sets expectations so n
 
 ## Development setup
 
-Requirements: Go 1.24 or newer, Node.js 20 or newer (Console only), Python 3.8+ (doc consistency checks), Docker (optional: RDS/EC2 sidecars and image builds).
+Requirements: Go 1.25 or newer, Node.js 20 or newer (Console only), Python 3.8+ (doc consistency checks), Docker (optional: RDS/EC2 sidecars and image builds).
 
 ```bash
 # Runtime
