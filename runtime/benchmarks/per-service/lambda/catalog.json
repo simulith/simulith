@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "lambda",
+  "description": "Five pinned public repos / harnesses exercising AWS Lambda against Simulith",
+  "repos": [
+    {
+      "id": "boto3-lambda-lifecycle",
+      "name": "boto3 Lambda create and invoke",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "lambda",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import json, uuid, zipfile, io, boto3\nfn = 'per-svc-lambda-' + uuid.uuid4().hex[:8]\nbuf = io.BytesIO()\nwith zipfile.ZipFile(buf, 'w') as z:\n    z.writestr('index.py', 'import json\\ndef handler(event, context):\\n    return {\"statusCode\": 200, \"body\": json.dumps({\"ok\": True})}')\nbuf.seek(0)\nlam = boto3.client('lambda')\nlam.create_function(FunctionName=fn, Runtime='python3.12', Role='arn:aws:iam::000000000000:role/test', Handler='index.handler', Code={'ZipFile': buf.read()}, Timeout=5)\nresp = lam.invoke(FunctionName=fn, Payload=b'{}')\nassert resp.get('StatusCode') == 200, resp\npayload = json.loads(resp['Payload'].read())\nassert 'FunctionError' not in resp, (resp, payload)\nlam.delete_function(FunctionName=fn)\nprint('boto3 lambda lifecycle passed')"
+      ]
+    },
+    {
+      "id": "boto3-lambda-list",
+      "name": "boto3 ListFunctions after create",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "lambda",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, zipfile, io, boto3\nfn = 'per-svc-list-' + uuid.uuid4().hex[:8]\nbuf = io.BytesIO()\nwith zipfile.ZipFile(buf, 'w') as z:\n    z.writestr('index.py', 'def handler(e,c): return \"ok\"')\nbuf.seek(0)\nlam = boto3.client('lambda')\nlam.create_function(FunctionName=fn, Runtime='python3.12', Role='arn:aws:iam::000000000000:role/test', Handler='index.handler', Code={'ZipFile': buf.read()})\nnames = {f['FunctionName'] for f in lam.list_functions()['Functions']}\nassert fn in names, names\nlam.delete_function(FunctionName=fn)\nprint('boto3 lambda list passed')"
+      ]
+    },
+    {
+      "id": "boto3-lambda-get",
+      "name": "boto3 GetFunction metadata",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "lambda",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, zipfile, io, boto3\nfn = 'per-svc-get-' + uuid.uuid4().hex[:8]\nbuf = io.BytesIO()\nwith zipfile.ZipFile(buf, 'w') as z:\n    z.writestr('index.py', 'def handler(e,c): return 1')\nbuf.seek(0)\nlam = boto3.client('lambda')\nlam.create_function(FunctionName=fn, Runtime='python3.12', Role='arn:aws:iam::000000000000:role/test', Handler='index.handler', Code={'ZipFile': buf.read()})\ng = lam.get_function(FunctionName=fn)\nassert g['Configuration']['FunctionName'] == fn, g\nassert g['Configuration']['Runtime'] == 'python3.12'\nlam.delete_function(FunctionName=fn)\nprint('boto3 lambda get passed')"
+      ]
+    },
+    {
+      "id": "boto3-lambda-update-code",
+      "name": "boto3 UpdateFunctionCode + re-invoke",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "lambda",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import json, uuid, zipfile, io, boto3\nfn = 'per-svc-upd-' + uuid.uuid4().hex[:8]\nlam = boto3.client('lambda')\ndef zip_src(src):\n    b = io.BytesIO()\n    with zipfile.ZipFile(b, 'w') as z:\n        z.writestr('index.py', src)\n    b.seek(0)\n    return b.read()\nlam.create_function(FunctionName=fn, Runtime='python3.12', Role='arn:aws:iam::000000000000:role/test', Handler='index.handler', Code={'ZipFile': zip_src('def handler(e,c): return {\"v\":1}')})\nlam.update_function_code(FunctionName=fn, ZipFile=zip_src('import json\\ndef handler(e,c): return json.dumps({\"v\":2})'))\nresp = lam.invoke(FunctionName=fn, Payload=b'{}')\nbody = json.loads(resp['Payload'].read())\nif isinstance(body, str):\n    body = json.loads(body)\nassert body == {\"v\": 2}, body\nlam.delete_function(FunctionName=fn)\nprint('boto3 lambda update code passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-lambda-sdk",
+      "name": "Serverless examples + AWS SDK v3 Lambda",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "lambda",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-env-variables",
+      "setup": ["npm", "install", "@aws-sdk/client-lambda", "yazl"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport yazl from 'yazl';\nimport { LambdaClient, CreateFunctionCommand, InvokeCommand, DeleteFunctionCommand } from '@aws-sdk/client-lambda';\nconst zip = await new Promise((resolve, reject) => {\n  const yz = new yazl.ZipFile();\n  const chunks = [];\n  yz.outputStream.on('data', (c) => chunks.push(c));\n  yz.outputStream.on('error', reject);\n  yz.outputStream.on('end', () => resolve(Buffer.concat(chunks)));\n  yz.addBuffer(Buffer.from(\"exports.handler = async () => ({ statusCode: 200, body: JSON.stringify({ message: 'User created' }) });\\n\"), 'index.js');\n  yz.end();\n});\nconst name = `sls-lambda-${randomUUID().slice(0, 8)}`;\nconst lam = new LambdaClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nawait lam.send(new CreateFunctionCommand({ FunctionName: name, Runtime: 'nodejs20.x', Role: 'arn:aws:iam::000000000000:role/test', Handler: 'index.handler', Code: { ZipFile: zip }, Timeout: 10 }));\nconst inv = await lam.send(new InvokeCommand({ FunctionName: name, Payload: new TextEncoder().encode('{}') }));\nconst raw = new TextDecoder().decode(inv.Payload);\nif (!raw.includes('User created')) throw new Error('bad payload: ' + raw);\nawait lam.send(new DeleteFunctionCommand({ FunctionName: name }));\nconsole.log('serverless node lambda sdk passed');"
+      ]
+    }
+  ]
+}

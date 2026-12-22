@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "cloudwatch-metrics",
+  "description": "Five pinned harnesses exercising Amazon CloudWatch Metrics against Simulith",
+  "repos": [
+    {
+      "id": "boto3-cwm-put-list",
+      "name": "boto3 PutMetricData / ListMetrics",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch-metrics",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ncw = boto3.client('cloudwatch')\nns = 'PerSvc/' + uuid.uuid4().hex[:8]\nmn = 'ProbeCount'\ncw.put_metric_data(Namespace=ns, MetricData=[{'MetricName': mn, 'Value': 1.0, 'Unit': 'Count'}])\nfound = any(m.get('MetricName') == mn and m.get('Namespace') == ns for m in cw.list_metrics(Namespace=ns)['Metrics'])\nassert found, ns\nprint('boto3 cwm put list passed')"
+      ]
+    },
+    {
+      "id": "boto3-cwm-stats",
+      "name": "boto3 GetMetricStatistics",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch-metrics",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, datetime, boto3\nfrom datetime import timezone\ncw = boto3.client('cloudwatch')\nns = 'PerSvc/' + uuid.uuid4().hex[:8]\nmn = 'Latency'\nts = datetime.datetime.now(timezone.utc)\ncw.put_metric_data(Namespace=ns, MetricData=[{'MetricName': mn, 'Value': 42.0, 'Unit': 'Milliseconds', 'Timestamp': ts}])\nstart = ts - datetime.timedelta(minutes=5)\nend = ts + datetime.timedelta(minutes=5)\nstats = cw.get_metric_statistics(Namespace=ns, MetricName=mn, StartTime=start, EndTime=end, Period=60, Statistics=['Average'])\ndps = stats.get('Datapoints', [])\nassert any(abs(d.get('Average', 0) - 42.0) < 0.01 for d in dps), dps\nprint('boto3 cwm stats passed')"
+      ]
+    },
+    {
+      "id": "boto3-cwm-alarm",
+      "name": "boto3 PutMetricAlarm / DescribeAlarms / DeleteAlarms",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch-metrics",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ncw = boto3.client('cloudwatch')\nname = 'per-' + uuid.uuid4().hex[:8]\ncw.put_metric_alarm(AlarmName=name, MetricName='CPUUtilization', Namespace='AWS/EC2', Statistic='Average', Period=300, EvaluationPeriods=1, Threshold=80.0, ComparisonOperator='GreaterThanThreshold')\nalarms = cw.describe_alarms(AlarmNames=[name])['MetricAlarms']\nassert alarms and alarms[0]['AlarmName'] == name, alarms\ncw.delete_alarms(AlarmNames=[name])\nprint('boto3 cwm alarm passed')"
+      ]
+    },
+    {
+      "id": "boto3-cwm-dashboard",
+      "name": "boto3 PutDashboard / GetDashboard / DeleteDashboards",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch-metrics",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ncw = boto3.client('cloudwatch')\nname = 'per-' + uuid.uuid4().hex[:8]\nbody = '{\"widgets\":[]}'\ncw.put_dashboard(DashboardName=name, DashboardBody=body)\nassert 'widgets' in cw.get_dashboard(DashboardName=name)['DashboardBody']\nlisted = cw.list_dashboards()['DashboardEntries']\nassert any(d.get('DashboardName') == name for d in listed), listed\ncw.delete_dashboards(DashboardNames=[name])\nprint('boto3 cwm dashboard passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-cwm-sdk",
+      "name": "Serverless aws-node + SDK v3 CloudWatch metrics",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "cloudwatch-metrics",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-cloudwatch@3.758.0"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { CloudWatchClient, PutMetricDataCommand, ListMetricsCommand } from '@aws-sdk/client-cloudwatch';\nconst cw = new CloudWatchClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst ns = `PerSvc/${randomUUID().slice(0, 8)}`;\nconst mn = 'SlsProbe';\nawait cw.send(new PutMetricDataCommand({ Namespace: ns, MetricData: [{ MetricName: mn, Value: 1, Unit: 'Count' }] }));\nconst listed = (await cw.send(new ListMetricsCommand({ Namespace: ns }))).Metrics ?? [];\nif (!listed.some((m) => m.MetricName === mn && m.Namespace === ns)) throw new Error('not listed');\nconsole.log('serverless node cwm sdk passed');"
+      ]
+    }
+  ]
+}

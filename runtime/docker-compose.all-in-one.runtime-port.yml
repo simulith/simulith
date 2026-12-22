@@ -1,0 +1,9 @@
+# Optional overlay — publish runtime :4566 on the host (power users / Terraform examples).
+#
+#   docker compose -f docker-compose.all-in-one.yml -f docker-compose.all-in-one.runtime-port.yml up --build
+#
+
+services:
+  simulith:
+    ports:
+      - "4566:4566"

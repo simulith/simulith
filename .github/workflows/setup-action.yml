@@ -1,0 +1,66 @@
+name: Setup action
+
+on:
+  pull_request:
+    paths:
+      - "setup-action/**"
+      - ".github/workflows/setup-action.yml"
+      - "runtime/Dockerfile"
+  push:
+    branches:
+      - master
+      - main
+    paths:
+      - "setup-action/**"
+      - ".github/workflows/setup-action.yml"
+      - "runtime/Dockerfile"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: setup-action-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  docker:
+    name: Docker mode
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build runtime image
+        run: docker build -t simulith-setup-ci:local runtime
+
+      - uses: ./setup-action
+        with:
+          mode: docker
+          image: simulith-setup-ci
+          version: local
+
+      - name: Health
+        run: |
+          curl -fsS "$SIMULITH_ENDPOINT/health" | grep -q '"status":"ok"'
+          test "$AWS_ENDPOINT_URL" = "$SIMULITH_ENDPOINT"
+          test "$AWS_ACCESS_KEY_ID" = "test"
+          test "$AWS_EC2_METADATA_DISABLED" = "true"
+
+  binary:
+    # Release merges bump setup-action pins while publish-setup-action uploads binaries — skip binary on push.
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    name: Binary mode
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./setup-action
+        with:
+          mode: binary
+          version: latest
+
+      - name: Health
+        run: |
+          curl -fsS "$SIMULITH_ENDPOINT/health" | grep -q '"status":"ok"'
+          test "$AWS_ENDPOINT_URL" = "$SIMULITH_ENDPOINT"
+          command -v simulith

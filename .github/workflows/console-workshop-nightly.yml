@@ -1,0 +1,66 @@
+name: Console workshop (scheduled)
+
+on:
+  schedule:
+    # Weekly deep pass (workshop is ~1h). Daily chromium E2E stays on PR CI.
+    - cron: "0 8 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: console-workshop-nightly
+  cancel-in-progress: false
+
+jobs:
+  workshop:
+    name: Playwright workshop-full
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI: "true"
+      E2E_WORKSHOP: "1"
+      SIMULITH_PORT: "14567"
+      CONSOLE_SMOKE_PORT: "19081"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache-dependency-path: runtime/go.sum
+
+      - name: Install console
+        working-directory: console
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Build console
+        working-directory: console
+        run: npm run build
+
+      - name: Install Playwright browser
+        working-directory: console
+        run: npx playwright install --with-deps chromium
+
+      - name: Workshop full (sections 0–24)
+        working-directory: console
+        run: npm run test:e2e:workshop
+
+      - name: Upload workshop report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-workshop-report-${{ github.run_id }}
+          path: |
+            console/e2e-artifacts/workshop-report.json
+            console/e2e-artifacts/**/*.png
+          if-no-files-found: warn

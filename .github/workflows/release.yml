@@ -1,0 +1,643 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish image + GitHub Release to public registries (run from a tag ref)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Never cancelled: a half-finished publish leaves images or a Release behind.
+# Per-tag, so re-pushing a tag while its run is live queues instead of racing.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOCKERHUB_IMAGE: simulith/simulith
+  GHCR_IMAGE: ghcr.io/simulith/simulith
+  CONSOLE_DOCKERHUB_IMAGE: simulith/console
+  CONSOLE_GHCR_IMAGE: ghcr.io/simulith/console
+  GORELEASER_VERSION: v2.17.1
+  # Buildx layer cache, pushed as a separate manifest next to the images. Survives
+  # the 10 GB / 7-day eviction of the Actions cache, so the arm64 leg of the
+  # multi-arch build stays warm between releases.
+  DOCKERHUB_BUILDCACHE: simulith/simulith:buildcache
+  CONSOLE_DOCKERHUB_BUILDCACHE: simulith/console:buildcache
+
+jobs:
+  changes:
+    name: Detect product changes
+    runs-on: ubuntu-latest
+    outputs:
+      product: ${{ steps.detect.outputs.product }}
+      plugin: ${{ steps.detect.outputs.plugin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect product and plugin changes since previous tag
+        id: detect
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "product=true" >> "$GITHUB_OUTPUT"
+            echo "plugin=true" >> "$GITHUB_OUTPUT"
+            echo "Manual run — build product artifacts and allow npm publish."
+            exit 0
+          fi
+          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          if [ -z "$prev" ]; then
+            echo "product=true" >> "$GITHUB_OUTPUT"
+            echo "plugin=true" >> "$GITHUB_OUTPUT"
+            echo "No previous tag — build product artifacts."
+            exit 0
+          fi
+          changed=$(git diff --name-only "$prev" HEAD)
+          if echo "$changed" | grep -qE '^(runtime|console)/'; then
+            echo "product=true" >> "$GITHUB_OUTPUT"
+            echo "Product paths changed since $prev."
+          else
+            echo "product=false" >> "$GITHUB_OUTPUT"
+            echo "No runtime/console changes since $prev — skip Docker build/smoke (web/docs-only release)."
+          fi
+          if echo "$changed" | grep -qE '^runtime/examples/serverless/serverless-simulith/'; then
+            echo "plugin=true" >> "$GITHUB_OUTPUT"
+            echo "serverless-simulith plugin changed since $prev."
+          else
+            echo "plugin=false" >> "$GITHUB_OUTPUT"
+            echo "serverless-simulith unchanged since $prev — skip npm publish."
+          fi
+
+  binaries:
+    name: Build binaries
+    needs: changes
+    if: needs.changes.outputs.product == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          echo "Disk before cleanup:"
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af --volumes || true
+          echo "Disk after cleanup:"
+          df -h /
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache-dependency-path: runtime/go.sum
+
+      - name: Cache GoReleaser binary
+        id: cache_goreleaser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/bin/goreleaser
+          key: goreleaser-${{ runner.os }}-${{ env.GORELEASER_VERSION }}
+
+      # Download the official release binary (#685 used go install when goreleaser-action
+      # tarballs were flaky; go install now pulls a huge module graph and often fails on
+      # transient sum.golang.org INTERNAL_ERROR — GitHub release assets are reliable).
+      - name: Install GoReleaser
+        if: steps.cache_goreleaser.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/go/bin
+          url="https://github.com/goreleaser/goreleaser/releases/download/${{ env.GORELEASER_VERSION }}/goreleaser_Linux_x86_64.tar.gz"
+          for attempt in 1 2 3; do
+            if curl -fsSL "$url" | tar -xz -C ~/go/bin goreleaser; then
+              chmod +x ~/go/bin/goreleaser
+              ~/go/bin/goreleaser --version
+              exit 0
+            fi
+            echo "GoReleaser download attempt $attempt failed, retrying..."
+            sleep 5
+          done
+          echo "::error::Failed to download GoReleaser from $url"
+          exit 1
+
+      # `--parallelism 1` bounds peak disk on the 14 GB runner (one target's dist
+      # output at a time, #708). GOMAXPROCS is deliberately left at the runner
+      # default: it caps compiler concurrency within a target, not peak disk.
+      - name: GoReleaser (build only)
+        working-directory: runtime
+        run: goreleaser release --clean --skip=publish --parallelism 1
+
+      # Only the release assets — publish reuses these instead of cross-compiling
+      # again, so the checksums stay valid for whatever ends up on the Release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulith-binaries
+          path: |
+            runtime/dist/*.tar.gz
+            runtime/dist/*.zip
+            runtime/dist/checksums.txt
+          if-no-files-found: error
+
+  # Runs alongside `binaries`: the Dockerfile compiles its own binary, so this
+  # job needs nothing from GoReleaser. `publish` still gates on both.
+  smoke:
+    name: Docker smoke
+    needs: changes
+    if: needs.changes.outputs.product == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # Job level so the login step can guard on it (step env is not visible to
+      # that same step's `if`).
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # No QEMU: both smoke images are linux/amd64, the runner's native platform.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Authenticated base-image pulls: anonymous Docker Hub pulls are rate
+      # limited per runner IP, which is the usual cause of flaky image builds.
+      - name: Login to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Single-arch image, loaded locally, only to smoke-test that it boots.
+      # This job also owns the registry buildcache: it is the release-side build
+      # of the *source* Dockerfile, which is what CI and the parity smoke reuse.
+      # `publish` no longer writes it — it builds Dockerfile.release, whose layers
+      # would evict the ones those jobs need.
+      - name: Build image (amd64) for smoke
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./runtime
+          file: ./runtime/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: simulith:smoke
+          cache-from: |
+            type=gha,scope=simulith-runtime-docker
+            type=registry,ref=${{ env.DOCKERHUB_BUILDCACHE }}
+          cache-to: |
+            type=gha,scope=simulith-runtime-docker,mode=max,ignore-error=true
+            type=registry,ref=${{ env.DOCKERHUB_BUILDCACHE }},mode=max
+
+      - name: Smoke — image boots and /health is 200
+        run: |
+          docker run -d --name simulith-smoke -p 4566:4566 simulith:smoke
+          ok=0
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4566/health || true)
+            if [ "$code" = "200" ]; then echo "runtime healthy"; ok=1; break; fi
+            sleep 1
+          done
+          docker logs simulith-smoke || true
+          docker rm -f simulith-smoke >/dev/null 2>&1 || true
+          if [ "$ok" != "1" ]; then echo "::error::/health did not return 200"; exit 1; fi
+
+      # Console image, single-arch, loaded locally, to smoke-test it serves.
+      - name: Build console image (amd64) for smoke
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./console
+          file: ./console/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: simulith-console:smoke
+          cache-from: |
+            type=gha,scope=simulith-console-docker
+            type=registry,ref=${{ env.CONSOLE_DOCKERHUB_BUILDCACHE }}
+          cache-to: |
+            type=gha,scope=simulith-console-docker,mode=max,ignore-error=true
+            type=registry,ref=${{ env.CONSOLE_DOCKERHUB_BUILDCACHE }},mode=max
+
+      # Console nginx proxies to upstream host "simulith", so it must run alongside
+      # the runtime (same as the all-in-one product). Smoke both: static / and the
+      # /runtime proxy path.
+      - name: Smoke — console serves and proxies runtime
+        run: |
+          docker network create simulith-net
+          docker run -d --name simulith --network simulith-net simulith:smoke
+          docker run -d --name console-smoke --network simulith-net -p 8080:8080 simulith-console:smoke
+          ok=0
+          for i in $(seq 1 30); do
+            root=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/ || true)
+            prox=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8080/runtime/health || true)
+            if [ "$root" = "200" ] && [ "$prox" = "200" ]; then echo "console + runtime proxy ok"; ok=1; break; fi
+            sleep 1
+          done
+          docker logs console-smoke || true
+          docker rm -f console-smoke simulith >/dev/null 2>&1 || true
+          docker network rm simulith-net >/dev/null 2>&1 || true
+          if [ "$ok" != "1" ]; then echo "::error::console smoke failed (root=$root proxy=$prox)"; exit 1; fi
+
+  # Gated publish split into parallel jobs.
+  # Wall-clock ≈ max(github, docker-ctx, console) + runtime + hub sync, not the sum of all steps.
+
+  publish-github-release:
+    name: Publish — GitHub Release & npm
+    needs: [changes, binaries, smoke]
+    if: >-
+      needs.changes.outputs.product == 'true' &&
+      ((github.event_name == 'push' && vars.RELEASE_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulith-binaries
+          path: dist
+
+      - name: Release notes from CHANGELOG
+        id: notes
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            v[0-9]*) ;;
+            *) echo "::error::publish must run from a tag ref (got '$tag')"; exit 1 ;;
+          esac
+          version="${tag#v}"
+          awk -v heading="## [$version]" \
+            'index($0, heading) == 1 { inside = 1; next } /^## \[/ { inside = 0 } inside' \
+            CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "::warning::No CHANGELOG.md section for $version — falling back to a bare title."
+            echo "Release $tag." > release-notes.md
+          fi
+          {
+            printf '\n## Docker images\n\n'
+            printf '```bash\n'
+            printf 'docker pull %s:%s\n' "$DOCKERHUB_IMAGE" "$version"
+            printf 'docker pull %s:%s\n' "$CONSOLE_DOCKERHUB_IMAGE" "$version"
+            printf '```\n'
+          } >> release-notes.md
+          if [ "${{ needs.changes.outputs.plugin }}" = "true" ]; then
+            {
+              printf '\n## npm — serverless-simulith\n\n'
+              printf '```bash\n'
+              printf 'npm install --save-dev serverless-simulith@%s\n' "$version"
+              printf '```\n'
+            } >> release-notes.md
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ env.RELEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.notes.outputs.tag }}
+        run: |
+          assets=(dist/*.tar.gz dist/*.zip dist/checksums.txt)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TAG" --notes-file release-notes.md
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          else
+            gh release create "$TAG" "${assets[@]}" --title "$TAG" --notes-file release-notes.md
+          fi
+
+      - name: Setup Node for npm publish
+        if: env.NPM_TOKEN != '' && needs.changes.outputs.plugin == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: npm publish serverless-simulith
+        if: env.NPM_TOKEN != '' && needs.changes.outputs.plugin == 'true'
+        working-directory: runtime/examples/serverless/serverless-simulith
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.notes.outputs.version }}
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          if npm view "serverless-simulith@${VERSION}" version >/dev/null 2>&1; then
+            echo "::notice::serverless-simulith@${VERSION} already on npm — skipping publish (safe to re-run publish)."
+          else
+            npm publish --access public
+          fi
+
+      - name: Warn when npm publish skipped
+        if: env.NPM_TOKEN == ''
+        run: |
+          echo "::warning::NPM_TOKEN not set — skipped serverless-simulith publish. Add org token with publish scope; see RELEASING.md."
+
+      - name: Skip npm publish (plugin unchanged)
+        if: env.NPM_TOKEN != '' && needs.changes.outputs.plugin != 'true'
+        run: |
+          echo "::notice::serverless-simulith unchanged since previous tag — skipped npm publish (RELEASING.md)."
+
+  publish-setup-action:
+    name: Publish — public setup-action
+    needs: [changes, publish-github-release]
+    if: >-
+      needs.changes.outputs.product == 'true' &&
+      ((github.event_name == 'push' && vars.RELEASE_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulith-binaries
+          path: dist
+
+      - name: Publish action files and release archives
+        env:
+          SIMULITH_SETUP_ACTION_TOKEN: ${{ secrets.SIMULITH_SETUP_ACTION_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          ASSETS_DIR: ${{ github.workspace }}/dist
+        run: |
+          if [ -z "$SIMULITH_SETUP_ACTION_TOKEN" ]; then
+            echo "::warning::SIMULITH_SETUP_ACTION_TOKEN is unset — skipped simulith/setup-action. See RELEASING.md."
+            exit 0
+          fi
+          bash runtime/scripts/publish-setup-action.sh
+
+  publish-docker-ctx:
+    name: Publish — runtime Docker context
+    needs: [changes, binaries, smoke]
+    if: >-
+      needs.changes.outputs.product == 'true' &&
+      ((github.event_name == 'push' && vars.RELEASE_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker system prune -af --volumes || true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simulith-binaries
+          path: dist
+
+      - name: Unpack release binaries into a Docker context
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          for arch in amd64 arm64; do
+            archive="dist/simulith_${version}_linux_${arch}.tar.gz"
+            if [ ! -f "$archive" ]; then
+              echo "::error::Missing $archive — check the archives name_template in runtime/.goreleaser.yaml"
+              ls -la dist
+              exit 1
+            fi
+            mkdir -p "docker-ctx/linux/${arch}"
+            tar -xzf "$archive" -C "docker-ctx/linux/${arch}" simulith
+            chmod +x "docker-ctx/linux/${arch}/simulith"
+          done
+          mkdir -p docker-ctx/nodejs
+          cp runtime/nodejs/package.json runtime/nodejs/package-lock.json docker-ctx/nodejs/
+          (cd runtime/nodejs && npm ci --omit=dev)
+          cp -r runtime/nodejs/node_modules docker-ctx/nodejs/
+          cp runtime/Dockerfile.release docker-ctx/Dockerfile
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: publish-docker-ctx
+          path: docker-ctx
+          if-no-files-found: error
+
+  publish-runtime-image:
+    name: Publish — runtime image
+    needs: [changes, binaries, smoke, publish-docker-ctx]
+    if: >-
+      needs.changes.outputs.product == 'true' &&
+      ((github.event_name == 'push' && vars.RELEASE_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: publish-docker-ctx
+          path: docker-ctx
+
+      - name: Restore binary execute bit after artifact download
+        run: chmod +x docker-ctx/linux/*/simulith
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to GHCR
+        if: vars.RELEASE_GHCR_MIRROR == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ env.RELEASE_TOKEN }}
+
+      - name: Image metadata — Docker Hub
+        id: meta_hub
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.DOCKERHUB_IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      - name: Verify release image boots before pushing
+        run: |
+          docker buildx build --load --platform linux/amd64 --build-arg TARGETOS=linux --build-arg TARGETARCH=amd64 -f docker-ctx/Dockerfile -t simulith:release-check docker-ctx
+          docker run --rm --entrypoint /usr/local/bin/simulith simulith:release-check version
+          docker run -d --name release-check -p 4566:4566 --entrypoint /usr/local/bin/simulith simulith:release-check start --host 0.0.0.0 --port 4566
+          ok=0
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:4566/health || true)
+            if [ "$code" = "200" ]; then echo "release image healthy"; ok=1; break; fi
+            sleep 1
+          done
+          docker logs release-check || true
+          docker rm -f release-check >/dev/null 2>&1 || true
+          if [ "$ok" != "1" ]; then echo "::error::release image /health did not return 200"; exit 1; fi
+
+      - name: Build & push multi-arch image (Docker Hub)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker-ctx
+          file: docker-ctx/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta_hub.outputs.tags }}
+          labels: ${{ steps.meta_hub.outputs.labels }}
+
+      - name: Image metadata — GHCR
+        if: vars.RELEASE_GHCR_MIRROR == 'true'
+        id: meta_ghcr
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.GHCR_IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      - name: Build & push multi-arch image (GHCR)
+        if: vars.RELEASE_GHCR_MIRROR == 'true'
+        continue-on-error: true
+        id: push_ghcr
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker-ctx
+          file: docker-ctx/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta_ghcr.outputs.tags }}
+          labels: ${{ steps.meta_ghcr.outputs.labels }}
+
+      - name: Warn on GHCR runtime push failure
+        if: steps.push_ghcr.outcome == 'failure'
+        run: |
+          echo "::warning::GHCR runtime push failed (403 often = PAT lacks write:packages or package Actions access). Docker Hub + GitHub Release continue. See RELEASING.md."
+
+  publish-console-image:
+    name: Publish — console image
+    needs: [changes, binaries, smoke]
+    if: >-
+      needs.changes.outputs.product == 'true' &&
+      ((github.event_name == 'push' && vars.RELEASE_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Login to GHCR
+        if: vars.RELEASE_GHCR_MIRROR == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ env.RELEASE_TOKEN }}
+
+      - name: Console image metadata — Docker Hub
+        id: meta_console_hub
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.CONSOLE_DOCKERHUB_IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      - name: Build & push multi-arch console image (Docker Hub)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./console
+          file: ./console/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta_console_hub.outputs.tags }}
+          labels: ${{ steps.meta_console_hub.outputs.labels }}
+          cache-from: |
+            type=gha,scope=simulith-console-docker
+            type=registry,ref=${{ env.CONSOLE_DOCKERHUB_BUILDCACHE }}
+          cache-to: type=registry,ref=${{ env.CONSOLE_DOCKERHUB_BUILDCACHE }},mode=max
+
+      - name: Console image metadata — GHCR
+        if: vars.RELEASE_GHCR_MIRROR == 'true'
+        id: meta_console_ghcr
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.CONSOLE_GHCR_IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+
+      - name: Build & push multi-arch console image (GHCR)
+        if: vars.RELEASE_GHCR_MIRROR == 'true'
+        continue-on-error: true
+        id: push_console_ghcr
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./console
+          file: ./console/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta_console_ghcr.outputs.tags }}
+          labels: ${{ steps.meta_console_ghcr.outputs.labels }}
+          cache-from: |
+            type=registry,ref=${{ env.CONSOLE_DOCKERHUB_BUILDCACHE }}
+            type=gha,scope=simulith-console-docker
+
+      - name: Warn on GHCR console push failure
+        if: steps.push_console_ghcr.outcome == 'failure'
+        run: |
+          echo "::warning::GHCR console push failed — mirror optional; Docker Hub images published."
+
+  publish-hub-sync:
+    name: Publish — Docker Hub overviews
+    needs:
+      - changes
+      - publish-github-release
+      - publish-runtime-image
+      - publish-console-image
+    if: >-
+      needs.changes.outputs.product == 'true' &&
+      ((github.event_name == 'push' && vars.RELEASE_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Sync Docker Hub repository overviews
+        continue-on-error: true
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          python3 runtime/scripts/sync-dockerhub-overviews.py || {
+            echo "::warning::Docker Hub overview sync failed — image push succeeded. Token may lack repository write scope for Hub API; see RELEASING.md. Re-run: gh workflow run sync-dockerhub-overviews.yml"
+            exit 0
+          }

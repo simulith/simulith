@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "ses",
+  "description": "Five pinned harnesses exercising Amazon SES (Classic) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-ses-identity",
+      "name": "boto3 VerifyEmailIdentity + ListIdentities",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ses",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nemail = f'per-svc-{uuid.uuid4().hex[:8]}@simulith.local'\nses = boto3.client('ses', region_name='us-east-1')\nses.verify_email_identity(EmailAddress=email)\nids = ses.list_identities()['Identities']\nassert email in ids, ids\nattrs = ses.get_identity_verification_attributes(Identities=[email])['VerificationAttributes']\nassert email in attrs, attrs\nses.delete_identity(Identity=email)\nprint('boto3 ses identity passed')"
+      ]
+    },
+    {
+      "id": "boto3-ses-send",
+      "name": "boto3 SendEmail to outbox",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ses",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nemail = f'probe-{uuid.uuid4().hex[:8]}@simulith.local'\nses = boto3.client('ses', region_name='us-east-1')\nses.verify_email_identity(EmailAddress=email)\nout = ses.send_email(Source=email, Destination={'ToAddresses': [email]}, Message={'Subject': {'Data': 'probe'}, 'Body': {'Text': {'Data': 'ok'}}})\nassert 'MessageId' in out, out\nses.delete_identity(Identity=email)\nprint('boto3 ses send passed')"
+      ]
+    },
+    {
+      "id": "boto3-ses-template-crud",
+      "name": "boto3 template create / get / delete",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ses",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ntname = 'per-svc-' + uuid.uuid4().hex[:8]\nses = boto3.client('ses', region_name='us-east-1')\nses.create_template(Template={'TemplateName': tname, 'SubjectPart': 'probe', 'TextPart': 'hello'})\ngot = ses.get_template(TemplateName=tname)['Template']\nassert got['TemplateName'] == tname, got\nses.delete_template(TemplateName=tname)\nprint('boto3 ses template crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-ses-list-templates",
+      "name": "boto3 ListTemplates membership",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ses",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ntname = 'per-list-' + uuid.uuid4().hex[:8]\nses = boto3.client('ses', region_name='us-east-1')\nses.create_template(Template={'TemplateName': tname, 'SubjectPart': 'x', 'TextPart': 'y'})\nnames = {t['Name'] for t in ses.list_templates()['TemplatesMetadata']}\nassert tname in names, names\nses.delete_template(TemplateName=tname)\nprint('boto3 ses list templates passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-ses-sdk",
+      "name": "Serverless examples + SDK v3 SES",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "ses",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-ses-receive-email-body",
+      "setup": ["npm", "install", "@aws-sdk/client-ses"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { SESClient, VerifyEmailIdentityCommand, ListIdentitiesCommand, DeleteIdentityCommand } from '@aws-sdk/client-ses';\nconst email = `sls-ses-${randomUUID().slice(0, 8)}@simulith.local`;\nconst client = new SESClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nawait client.send(new VerifyEmailIdentityCommand({ EmailAddress: email }));\nconst listed = await client.send(new ListIdentitiesCommand({}));\nif (!listed.Identities?.includes(email)) throw new Error('missing identity: ' + JSON.stringify(listed.Identities));\nawait client.send(new DeleteIdentityCommand({ Identity: email }));\nconsole.log('serverless node ses sdk passed');"
+      ]
+    }
+  ]
+}

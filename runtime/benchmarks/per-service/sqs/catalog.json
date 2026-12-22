@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "service": "sqs",
+  "description": "Five pinned public repos / templates exercising SQS against Simulith",
+  "repos": [
+    {
+      "id": "boto3-sqs",
+      "name": "boto3 SQS Resource Integration",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "sqs",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": ["python", "-m", "unittest", "tests.integration.test_sqs.TestSQSResource.test_sqs"]
+    },
+    {
+      "id": "serverless-node-sqs-worker",
+      "name": "Serverless Node SQS producer/consumer",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "sqs",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-sqs-worker",
+      "setup": ["npm", "install"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { SQSClient, CreateQueueCommand, ReceiveMessageCommand, DeleteMessageCommand } from '@aws-sdk/client-sqs';\nimport { producer, consumer } from './handler.js';\nconst sqs = new SQSClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst q = await sqs.send(new CreateQueueCommand({ QueueName: `sls-worker-${randomUUID().slice(0, 8)}` }));\nprocess.env.QUEUE_URL = q.QueueUrl;\nconst p = await producer({ body: JSON.stringify({ task: 'job-sqs-5', amount: 1 }) });\nif (p.statusCode !== 202) throw new Error('producer failed: ' + p.statusCode);\nconst r = await sqs.send(new ReceiveMessageCommand({ QueueUrl: q.QueueUrl, MaxNumberOfMessages: 1, WaitTimeSeconds: 1 }));\nif (!r.Messages || r.Messages.length === 0) throw new Error('no message received');\nawait consumer({ Records: [{ messageId: r.Messages[0].MessageId, body: r.Messages[0].Body }] });\nawait sqs.send(new DeleteMessageCommand({ QueueUrl: q.QueueUrl, ReceiptHandle: r.Messages[0].ReceiptHandle }));\nconsole.log('serverless node sqs worker passed');"
+      ]
+    },
+    {
+      "id": "serverless-python-sqs-worker",
+      "name": "Serverless Python SQS + MessageAttributes",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "sqs",
+      "category": "Serverless Framework",
+      "runtime": "python",
+      "cwd": "aws-python-sqs-worker",
+      "setup": ["python", "-m", "pip", "install", "boto3"],
+      "test": [
+        "python",
+        "-c",
+        "import json, os, uuid, boto3\nsqs = boto3.client('sqs')\nname = f'sls-python-sqs-{uuid.uuid4().hex[:8]}'\nq = sqs.create_queue(QueueName=name)\nurl = q['QueueUrl']\nos.environ['QUEUE_URL'] = url\nfrom handler import producer, consumer\np = producer({'body': json.dumps({'n': 1})}, None)\nassert p['statusCode'] == 200, p\nr = sqs.receive_message(QueueUrl=url, MessageAttributeNames=['All'], WaitTimeSeconds=1)\nassert r.get('Messages'), r\nmsg = r['Messages'][0]\nconsumer({'Records': [{'body': msg['Body'], 'messageAttributes': {'AttributeName': {'stringValue': msg['MessageAttributes']['AttributeName']['StringValue']}}}]}, None)\nsqs.delete_message(QueueUrl=url, ReceiptHandle=msg['ReceiptHandle'])\nsqs.delete_queue(QueueUrl=url)\nprint('serverless python sqs worker passed')"
+      ]
+    },
+    {
+      "id": "boto3-sqs-batch-purge",
+      "name": "boto3 client batch + purge + attributes",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "sqs",
+      "category": "Official AWS SDK (client depth)",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3, time, uuid\nsqs = boto3.client('sqs')\nname = f'per-svc-batch-{uuid.uuid4().hex[:8]}'\nq = sqs.create_queue(QueueName=name)\nurl = q['QueueUrl']\nsqs.set_queue_attributes(QueueUrl=url, Attributes={'VisibilityTimeout': '30'})\nsqs.send_message_batch(QueueUrl=url, Entries=[{'Id': '1', 'MessageBody': 'a'}, {'Id': '2', 'MessageBody': 'b'}])\nattrs = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=['ApproximateNumberOfMessages'])\nassert int(attrs['Attributes']['ApproximateNumberOfMessages']) >= 2\nr = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=2, WaitTimeSeconds=1)\nassert len(r.get('Messages', [])) >= 1\nsqs.purge_queue(QueueUrl=url)\nfor _ in range(30):\n    a = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=['ApproximateNumberOfMessages'])\n    if a['Attributes'].get('ApproximateNumberOfMessages', '0') == '0':\n        break\n    time.sleep(0.2)\nsqs.delete_queue(QueueUrl=url)\nprint('boto3 sqs batch purge passed')"
+      ]
+    },
+    {
+      "id": "boto3-sqs-fifo",
+      "name": "boto3 FIFO queue + MessageGroupId",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "sqs",
+      "category": "Official AWS SDK (FIFO)",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3, uuid\nsqs = boto3.client('sqs')\nname = f'per-svc-fifo-{uuid.uuid4().hex[:8]}.fifo'\nurl = sqs.create_queue(QueueName=name, Attributes={'FifoQueue': 'true'})['QueueUrl']\nsqs.send_message(QueueUrl=url, MessageBody='one', MessageGroupId='g1')\nsqs.send_message(QueueUrl=url, MessageBody='two', MessageGroupId='g1')\nr = sqs.receive_message(QueueUrl=url, MaxNumberOfMessages=2, WaitTimeSeconds=1)\nms = r.get('Messages', [])\nassert len(ms) >= 1, r\nsqs.delete_queue(QueueUrl=url)\nprint('boto3 sqs fifo passed')"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "service": "dynamodb",
+  "description": "Five pinned public repos exercising DynamoDB against Simulith (one service per catalog)",
+  "repos": [
+    {
+      "id": "pynamodb-connection",
+      "name": "PynamoDB Connection & CRUD",
+      "url": "https://github.com/pynamodb/PynamoDB.git",
+      "sha": "7b60000164696fa2c668bdd74e3344fa2e9a6970",
+      "service": "dynamodb",
+      "category": "Community Python ORM",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", ".", "pytest"],
+      "test": ["python", "-m", "pytest", "tests/integration/base_integration_test.py::test_connection_integration", "-q", "--tb=line"],
+      "env": {
+        "PYNAMODB_INTEGRATION_TEST_DDB_URL": "${SIMULITH_ENDPOINT}"
+      }
+    },
+    {
+      "id": "boto3-dynamodb",
+      "name": "boto3 DynamoDB Types & Waiters",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "dynamodb",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": ["python", "-m", "unittest", "tests.integration.test_dynamodb.TestDynamoDBTypes.test_put_get_item"]
+    },
+    {
+      "id": "dynamodump-backup-restore",
+      "name": "DynamoDump Table Backup & Restore CLI",
+      "url": "https://github.com/bchew/dynamodump.git",
+      "sha": "92e0c5631fb0a4ecb78b5c94e3c9e1696d262eba",
+      "service": "dynamodb",
+      "category": "Operations / Administration Tool",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "boto3", "six"],
+      "test": [
+        "python",
+        "-c",
+        "import subprocess, sys\nendpoint = sys.argv[1].replace('http://', '').replace('https://', '').split(':')\nhost = endpoint[0]\nport = endpoint[1] if len(endpoint) > 1 else '4566'\nres1 = subprocess.run([sys.executable, 'dynamodump/dynamodump.py', '-m', 'restore', '-r', 'us-east-1', '-s', 'testTable', '-d', 'testRestoredPerService', '--host', host, '--port', port, '--accessKey', 'test', '--secretKey', 'test', '--dumpPath', 'tests', '--noConfirm'], capture_output=True, text=True)\nif res1.returncode != 0:\n    print(res1.stderr)\n    sys.exit(res1.returncode)\nres2 = subprocess.run([sys.executable, 'dynamodump/dynamodump.py', '-m', 'backup', '-r', 'us-east-1', '-s', 'testRestoredPerService', '--host', host, '--port', port, '--accessKey', 'test', '--secretKey', 'test', '--dumpPath', 'dump_per_service', '--noConfirm'], capture_output=True, text=True)\nif res2.returncode != 0:\n    print(res2.stderr)\n    sys.exit(res2.returncode)\nprint('dynamodump backup & restore passed')",
+        "${SIMULITH_ENDPOINT}"
+      ]
+    },
+    {
+      "id": "serverless-node-dynamodb",
+      "name": "Serverless Framework Node.js REST API (SDK v3)",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "dynamodb",
+      "category": "Serverless Framework Template",
+      "runtime": "node",
+      "cwd": "aws-node-rest-api-with-dynamodb",
+      "setup": ["npm", "install"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { DynamoDBClient, CreateTableCommand } from '@aws-sdk/client-dynamodb';\nimport { create } from './todos/create.js';\nimport { get } from './todos/get.js';\nimport { list } from './todos/list.js';\nimport { update } from './todos/update.js';\nimport { delete as del } from './todos/delete.js';\nprocess.env.DYNAMODB_TABLE = 'sls-node-todos';\nconst ddb = new DynamoDBClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\ntry {\n  await ddb.send(new CreateTableCommand({\n    TableName: 'sls-node-todos',\n    KeySchema: [{ AttributeName: 'id', KeyType: 'HASH' }],\n    AttributeDefinitions: [{ AttributeName: 'id', AttributeType: 'S' }],\n    BillingMode: 'PAY_PER_REQUEST'\n  }));\n} catch (e) {}\nconst c = await create({ body: JSON.stringify({ text: 'Node SDK v3 Item' }) });\nif (c.statusCode !== 201) throw new Error('create failed: ' + c.statusCode);\nconst item = JSON.parse(c.body);\nconst g = await get({ pathParameters: { id: item.id } });\nif (g.statusCode !== 200) throw new Error('get failed: ' + g.statusCode);\nconst u = await update({ pathParameters: { id: item.id }, body: JSON.stringify({ text: 'Updated item', checked: true }) });\nif (u.statusCode !== 200) throw new Error('update failed: ' + u.statusCode);\nconst l = await list();\nif (l.statusCode !== 200) throw new Error('list failed: ' + l.statusCode);\nconst d = await del({ pathParameters: { id: item.id } });\nif (d.statusCode !== 200) throw new Error('delete failed: ' + d.statusCode);\nconsole.log('serverless node dynamodb passed');"
+      ]
+    },
+    {
+      "id": "realworld-dynamodb-lambda",
+      "name": "RealWorld (Conduit) Serverless Backend",
+      "url": "https://github.com/anishkny/realworld-dynamodb-lambda.git",
+      "sha": "27e78166b3fc8a8203bfe39abd173078f11f6b66",
+      "service": "dynamodb",
+      "category": "Enterprise Reference Architecture",
+      "runtime": "node",
+      "cwd": ".",
+      "setup": ["npm", "install", "--ignore-scripts"],
+      "test": [
+        "node",
+        "-e",
+        "const AWS = require('aws-sdk');\nAWS.config.update({ region: 'us-east-1', endpoint: process.env.SIMULITH_ENDPOINT, accessKeyId: 'test', secretAccessKey: 'test' });\nconst ddb = new AWS.DynamoDB();\nasync function main() {\n  const usersTable = 'realworld-dev-users';\n  try {\n    await ddb.createTable({\n      TableName: usersTable,\n      AttributeDefinitions: [{ AttributeName: 'username', AttributeType: 'S' }, { AttributeName: 'email', AttributeType: 'S' }],\n      KeySchema: [{ AttributeName: 'username', KeyType: 'HASH' }],\n      ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 },\n      GlobalSecondaryIndexes: [{\n        IndexName: 'email',\n        KeySchema: [{ AttributeName: 'email', KeyType: 'HASH' }],\n        Projection: { ProjectionType: 'ALL' },\n        ProvisionedThroughput: { ReadCapacityUnits: 1, WriteCapacityUnits: 1 }\n      }]\n    }).promise();\n  } catch (e) {}\n  const User = require('./src/User.js');\n  const uName = 'persev_' + Date.now();\n  const c = await User.create({ body: JSON.stringify({ user: { username: uName, email: uName + '@example.com', password: 'secretpassword123' } }) });\n  if (c.statusCode !== 200) throw new Error('User.create failed: ' + c.statusCode);\n  const l = await User.login({ body: JSON.stringify({ user: { email: uName + '@example.com', password: 'secretpassword123' } }) });\n  if (l.statusCode !== 200) throw new Error('User.login failed: ' + l.statusCode);\n  console.log('realworld conduit backend passed');\n}\nmain().catch(err => { console.error(err); process.exit(1); });"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# Simulith runtime configuration (example)
+# Copy to config.yaml and adjust for local development.
+
+server:
+  host: 127.0.0.1   # use 0.0.0.0 in Docker (see docker-compose.yml)
+  port: 4566
+
+logging:
+  level: info
+  format: json   # reserved — runtime always uses JSON slog today
+
+# Optional SigV4 validation. Default: off (accept signed and unsigned).
+auth:
+  validate_signatures: false
+  access_key_id: test
+  secret_access_key: test
+  region: us-east-1
+
+state:
+  driver: sqlite
+  path: ./.simulith/state.db
+
+services:
+  # Reserved — ignored by the config loader today
+  dynamodb:
+    enabled: true
+  sqs:
+    enabled: true
+  ssm:
+    enabled: true

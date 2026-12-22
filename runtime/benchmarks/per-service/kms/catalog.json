@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "kms",
+  "description": "Five pinned harnesses exercising AWS KMS (JSON 1.1) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-kms-key-crud",
+      "name": "boto3 CreateKey / DescribeKey / ScheduleKeyDeletion",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "kms",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nkms = boto3.client('kms')\nout = kms.create_key(Description='per-svc ' + uuid.uuid4().hex[:8])\nkid = out['KeyMetadata']['KeyId']\nd = kms.describe_key(KeyId=kid)\nassert d['KeyMetadata']['KeyId'] == kid, d\nkms.schedule_key_deletion(KeyId=kid, PendingWindowInDays=7)\nprint('boto3 kms key crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-kms-encrypt-roundtrip",
+      "name": "boto3 Encrypt / Decrypt roundtrip",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "kms",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nkms = boto3.client('kms')\nkid = kms.create_key(Description='per-enc ' + uuid.uuid4().hex[:8])['KeyMetadata']['KeyId']\nplain = b'simulith-per-svc-bytes'\nenc = kms.encrypt(KeyId=kid, Plaintext=plain)\nout = kms.decrypt(CiphertextBlob=enc['CiphertextBlob'])['Plaintext']\nassert out == plain, out\nkms.schedule_key_deletion(KeyId=kid, PendingWindowInDays=7)\nprint('boto3 kms encrypt roundtrip passed')"
+      ]
+    },
+    {
+      "id": "boto3-kms-alias",
+      "name": "boto3 CreateAlias + DescribeKey by alias",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "kms",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nkms = boto3.client('kms')\nkid = kms.create_key(Description='per-alias')['KeyMetadata']['KeyId']\nalias = 'alias/per-kms-' + uuid.uuid4().hex[:8]\nkms.create_alias(AliasName=alias, TargetKeyId=kid)\nd = kms.describe_key(KeyId=alias)\nassert d['KeyMetadata']['KeyId'] == kid, d\nkms.delete_alias(AliasName=alias)\nkms.schedule_key_deletion(KeyId=kid, PendingWindowInDays=7)\nprint('boto3 kms alias passed')"
+      ]
+    },
+    {
+      "id": "boto3-kms-list-aliases",
+      "name": "boto3 ListAliases for CMK",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "kms",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nkms = boto3.client('kms')\nkid = kms.create_key(Description='per-list')['KeyMetadata']['KeyId']\nalias = 'alias/per-list-' + uuid.uuid4().hex[:8]\nkms.create_alias(AliasName=alias, TargetKeyId=kid)\nnames = {a['AliasName'] for a in kms.list_aliases(KeyId=kid)['Aliases']}\nassert alias in names, names\nkms.delete_alias(AliasName=alias)\nkms.schedule_key_deletion(KeyId=kid, PendingWindowInDays=7)\nprint('boto3 kms list aliases passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-kms-sdk",
+      "name": "Serverless aws-node + SDK v3 KMS",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "kms",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-kms"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { KMSClient, CreateKeyCommand, EncryptCommand, DecryptCommand, ScheduleKeyDeletionCommand } from '@aws-sdk/client-kms';\nconst kms = new KMSClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst kid = (await kms.send(new CreateKeyCommand({ Description: `sls-kms-${randomUUID().slice(0, 8)}` }))).KeyMetadata?.KeyId;\nif (!kid) throw new Error('missing KeyId');\nconst plain = Buffer.from('sls-kms-v3');\nconst enc = await kms.send(new EncryptCommand({ KeyId: kid, Plaintext: plain }));\nconst out = await kms.send(new DecryptCommand({ CiphertextBlob: enc.CiphertextBlob }));\nconst dec = Buffer.from(out.Plaintext ?? []);\nif (!dec.equals(plain)) throw new Error('bad decrypt: ' + dec.toString());\nawait kms.send(new ScheduleKeyDeletionCommand({ KeyId: kid, PendingWindowInDays: 7 }));\nconsole.log('serverless node kms sdk passed');"
+      ]
+    }
+  ]
+}

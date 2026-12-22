@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "rds",
+  "description": "Five pinned harnesses exercising Amazon RDS control plane against Simulith",
+  "repos": [
+    {
+      "id": "boto3-rds-subnet-group",
+      "name": "boto3 DB subnet group lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "rds",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nrds = boto3.client('rds')\nname = 'per-sub-' + uuid.uuid4().hex[:8]\nrds.create_db_subnet_group(DBSubnetGroupName=name, DBSubnetGroupDescription='per svc', SubnetIds=['subnet-aaa', 'subnet-bbb'])\nassert any(g['DBSubnetGroupName'] == name for g in rds.describe_db_subnet_groups()['DBSubnetGroups'])\nrds.delete_db_subnet_group(DBSubnetGroupName=name)\nprint('boto3 rds subnet group passed')"
+      ]
+    },
+    {
+      "id": "boto3-rds-param-group",
+      "name": "boto3 parameter group + DescribeDBParameters",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "rds",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nrds = boto3.client('rds')\nname = 'per-pg-' + uuid.uuid4().hex[:8]\nrds.create_db_parameter_group(DBParameterGroupName=name, DBParameterGroupFamily='postgres15', Description='per svc')\nrds.modify_db_parameter_group(DBParameterGroupName=name, Parameters=[{'ParameterName': 'log_statement', 'ParameterValue': 'all', 'ApplyMethod': 'immediate'}])\nparams = {p['ParameterName'] for p in rds.describe_db_parameters(DBParameterGroupName=name)['Parameters']}\nassert 'log_statement' in params, params\nrds.delete_db_parameter_group(DBParameterGroupName=name)\nprint('boto3 rds param group passed')"
+      ]
+    },
+    {
+      "id": "boto3-rds-proxy",
+      "name": "boto3 CreateDBProxy / DescribeDBProxies / DeleteDBProxy",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "rds",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nrds = boto3.client('rds')\nname = 'per-proxy-' + uuid.uuid4().hex[:8]\nauth = [{'AuthScheme': 'SECRETS', 'SecretArn': 'arn:aws:secretsmanager:us-east-1:000000000000:secret:per', 'IAMAuth': 'DISABLED'}]\nrds.create_db_proxy(DBProxyName=name, EngineFamily='POSTGRESQL', Auth=auth, RoleArn='arn:aws:iam::000000000000:role/per-rds-proxy', VpcSubnetIds=['subnet-a', 'subnet-b'])\nfound = any(p['DBProxyName'] == name for p in rds.describe_db_proxies()['DBProxies'])\nassert found, 'missing proxy'\nrds.delete_db_proxy(DBProxyName=name)\nprint('boto3 rds proxy passed')"
+      ]
+    },
+    {
+      "id": "boto3-rds-instance",
+      "name": "boto3 CreateDBInstance / DescribeDBInstances / DeleteDBInstance",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "rds",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3, time\nrds = boto3.client('rds')\niid = 'per-db-' + uuid.uuid4().hex[:8]\nrds.create_db_instance(DBInstanceIdentifier=iid, DBInstanceClass='db.t3.micro', Engine='postgres', MasterUsername='peruser', MasterUserPassword='PerPass123!', AllocatedStorage=20, BackupRetentionPeriod=0, PubliclyAccessible=False)\nfor _ in range(60):\n    st = rds.describe_db_instances(DBInstanceIdentifier=iid)['DBInstances'][0]['DBInstanceStatus']\n    if st == 'available':\n        break\n    time.sleep(2)\nelse:\n    raise AssertionError('instance not available')\nrds.delete_db_instance(DBInstanceIdentifier=iid, SkipFinalSnapshot=True)\nprint('boto3 rds instance passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-rds-sdk",
+      "name": "Serverless aws-node + SDK v3 RDS",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "rds",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-rds"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { RDSClient, CreateDBSubnetGroupCommand, DescribeDBSubnetGroupsCommand, DeleteDBSubnetGroupCommand } from '@aws-sdk/client-rds';\nconst rds = new RDSClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst name = `sls-sub-${randomUUID().slice(0, 8)}`;\nawait rds.send(new CreateDBSubnetGroupCommand({ DBSubnetGroupName: name, DBSubnetGroupDescription: 'sls rds v3', SubnetIds: ['subnet-x', 'subnet-y'] }));\nconst listed = await rds.send(new DescribeDBSubnetGroupsCommand({ DBSubnetGroupName: name }));\nif (!listed.DBSubnetGroups?.some((g) => g.DBSubnetGroupName === name)) throw new Error('missing subnet group');\nawait rds.send(new DeleteDBSubnetGroupCommand({ DBSubnetGroupName: name }));\nconsole.log('serverless node rds sdk passed');"
+      ]
+    }
+  ]
+}

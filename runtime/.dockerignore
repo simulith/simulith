@@ -1,0 +1,37 @@
+# Anything left in the context is copied by `COPY . .`, which sits directly above
+# the `go build` layer — so a file that reaches the image without being needed
+# there invalidates a ~3 min compile on every unrelated edit. Only Go sources and
+# what they embed (all under internal/) belong here.
+
+# VCS and editor
+.git
+.gitignore
+.idea
+.vscode
+
+# Local dev artifacts (never bake into image)
+config.yaml
+bad.yaml
+.simulith/
+
+# Build outputs
+bin/
+dist/
+artifacts/
+
+# Docs, compose and tooling (not needed at build time)
+**/*.md
+docs/
+dockerhub/
+examples/
+scripts/
+docker-compose*.yml
+.goreleaser.yaml
+.goreleaser.yml
+
+# Tests
+**/*_test.go
+tests/
+
+# node_modules built on BUILDPLATFORM / CI host (see Dockerfile node_deps stage)
+nodejs/node_modules

@@ -1,0 +1,47 @@
+# Release-only image: copies the binaries GoReleaser already cross-compiled in
+# the `binaries` job instead of compiling inside the container.
+#
+# Dockerfile builds the Go binary in a `builder` stage. Under buildx that stage
+# runs once per target platform, and the linux/arm64 pass runs through QEMU,
+# where a Go build takes minutes. GoReleaser cross-compiles both from the native
+# runner in seconds and its output is what ships in the GitHub Release anyway —
+# so the published image and the downloadable archive are now the same binary.
+#
+# Expects a context laid out as <os>/<arch>/simulith plus nodejs/package.json,
+# package-lock.json, and prebuilt node_modules/ (npm ci on the CI host — not in
+# the arm64 QEMU leg; see release.yml).
+#
+# Keep the stanzas below in sync with the final stage of Dockerfile: only the
+# provenance of /usr/local/bin/simulith differs.
+
+FROM alpine:3.20
+
+ARG TARGETOS
+ARG TARGETARCH
+
+RUN apk add --no-cache ca-certificates docker-cli nodejs \
+    && addgroup -S simulith \
+    && adduser -S simulith -G simulith
+
+WORKDIR /app
+RUN mkdir -p /app/.simulith \
+    && chown -R simulith:simulith /app
+
+COPY nodejs/package.json nodejs/package-lock.json /opt/simulith/nodejs/
+COPY nodejs/node_modules /opt/simulith/nodejs/node_modules
+RUN chown -R simulith:simulith /opt/simulith
+
+COPY ${TARGETOS}/${TARGETARCH}/simulith /usr/local/bin/simulith
+# upload-artifact/download-artifact drops the execute bit from docker-ctx binaries.
+RUN chmod 755 /usr/local/bin/simulith
+
+ENV SIMULITH_HOST=0.0.0.0
+ENV SIMULITH_PORT=4566
+EXPOSE 4566
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:4566/health || exit 1
+
+USER simulith
+
+ENTRYPOINT ["simulith", "start"]

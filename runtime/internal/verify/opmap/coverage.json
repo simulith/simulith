@@ -1,0 +1,1036 @@
+{
+  "version": 1,
+  "source": "Scenario to matrix operation. Depth counts available rows with a non-empty list. Regenerate with runtime/scripts/verify_opmap.py --write.",
+  "sections": {
+    "DynamoDB": {
+      "packages": [
+        "dynamodb"
+      ],
+      "operations": {
+        "CreateTable": [
+          "create-describe-table"
+        ],
+        "DescribeTable": [
+          "create-describe-table",
+          "missing-table"
+        ],
+        "PutItem": [
+          "put-get-item",
+          "conditional-put"
+        ],
+        "BatchWriteItem": [
+          "batch-write-item"
+        ],
+        "BatchGetItem": [
+          "batch-get-item",
+          "projection-expression"
+        ],
+        "TransactWriteItems": [
+          "transact-write-get-items"
+        ],
+        "TransactGetItems": [
+          "transact-write-get-items",
+          "projection-expression"
+        ],
+        "GetItem": [
+          "put-get-item",
+          "projection-expression"
+        ],
+        "Query (base table)": [
+          "query",
+          "projection-expression",
+          "query-scan-1mb-pagination"
+        ],
+        "Query (GSI / LSI)": [
+          "query-gsi"
+        ],
+        "Scan": [
+          "scan",
+          "projection-expression",
+          "query-scan-1mb-pagination",
+          "parallel-scan"
+        ],
+        "UpdateItem": [
+          "update-item",
+          "update-expression-add-delete"
+        ],
+        "DeleteItem": [
+          "delete-item"
+        ],
+        "DeleteTable": [
+          "delete-table"
+        ],
+        "ListTables": [
+          "list-tables"
+        ],
+        "UpdateTable": [
+          "update-table"
+        ],
+        "TagResource / UntagResource / ListTagsOfResource": [
+          "table-tags"
+        ],
+        "ListStreams / DescribeStream / GetShardIterator / GetRecords": [
+          "streams"
+        ]
+      }
+    },
+    "SQS": {
+      "packages": [
+        "sqs"
+      ],
+      "operations": {
+        "CreateQueue": [
+          "create-get-queue-url",
+          "fifo-send-receive-dedup"
+        ],
+        "GetQueueUrl": [
+          "create-get-queue-url",
+          "missing-queue"
+        ],
+        "SendMessage": [
+          "send-receive-delete",
+          "fifo-send-receive-dedup"
+        ],
+        "ReceiveMessage": [
+          "send-receive-delete",
+          "fifo-send-receive-dedup"
+        ],
+        "DeleteMessage": [
+          "send-receive-delete"
+        ],
+        "GetQueueAttributes": [
+          "get-queue-attributes"
+        ],
+        "ListQueues": [
+          "list-queues"
+        ],
+        "DeleteQueue": [
+          "delete-queue"
+        ],
+        "SetQueueAttributes": [
+          "set-queue-attributes"
+        ],
+        "SendMessageBatch": [
+          "send-message-batch"
+        ],
+        "DeleteMessageBatch": [
+          "delete-message-batch"
+        ],
+        "PurgeQueue": [
+          "purge-queue"
+        ],
+        "ChangeMessageVisibility": [
+          "change-message-visibility"
+        ],
+        "ChangeMessageVisibilityBatch": [
+          "change-message-visibility"
+        ],
+        "ListDeadLetterSourceQueues": [
+          "dlq-redrive"
+        ],
+        "StartMessageMoveTask": [
+          "dlq-redrive"
+        ],
+        "TagQueue": [
+          "queue-tags"
+        ],
+        "UntagQueue": [
+          "queue-tags"
+        ],
+        "ListQueueTags": [
+          "queue-tags"
+        ]
+      }
+    },
+    "SSM Parameter Store": {
+      "packages": [
+        "ssm",
+        "ec2"
+      ],
+      "operations": {
+        "PutParameter": [
+          "put-get-parameter",
+          "put-overwrite",
+          "secure-string",
+          "parameter-tier"
+        ],
+        "GetParameter": [
+          "put-get-parameter",
+          "secure-string",
+          "parameter-tier",
+          "missing-parameter"
+        ],
+        "DeleteParameter": [
+          "delete-parameter"
+        ],
+        "DeleteParameters": [
+          "delete-parameters"
+        ],
+        "GetParameters": [
+          "get-parameters-batch"
+        ],
+        "GetParametersByPath": [
+          "get-parameters-by-path"
+        ],
+        "DescribeParameters": [
+          "describe-parameters",
+          "parameter-tier"
+        ],
+        "AddTagsToResource": [
+          "parameter-tags"
+        ],
+        "RemoveTagsFromResource": [
+          "parameter-tags"
+        ],
+        "ListTagsForResource": [
+          "parameter-tags"
+        ],
+        "DescribeInstanceInformation": [
+          "ec2-ssm-session-control"
+        ],
+        "GetConnectionStatus": [
+          "ec2-ssm-session-control"
+        ],
+        "StartSession": [
+          "ec2-ssm-session-control",
+          "ec2-ssm-data-channel-handshake",
+          "ec2-ssm-plugin-streaming"
+        ],
+        "TerminateSession": [
+          "ec2-ssm-session-control"
+        ],
+        "DescribeSessions": [
+          "ec2-ssm-session-control"
+        ]
+      }
+    },
+    "S3": {
+      "packages": [
+        "s3"
+      ],
+      "operations": {
+        "CreateBucket": [
+          "create-list-delete-bucket",
+          "put-get-object",
+          "head-object",
+          "delete-object",
+          "list-objects-v2-prefix",
+          "object-round-trip"
+        ],
+        "ListBuckets": [
+          "create-list-delete-bucket"
+        ],
+        "DeleteBucket": [
+          "create-list-delete-bucket"
+        ],
+        "PutObject": [
+          "put-get-object",
+          "object-round-trip",
+          "list-objects-v2-prefix"
+        ],
+        "GetObject": [
+          "put-get-object",
+          "object-round-trip",
+          "missing-bucket"
+        ],
+        "HeadObject": [
+          "head-object"
+        ],
+        "DeleteObject": [
+          "delete-object"
+        ],
+        "CopyObject": [
+          "copy-delete-multipart"
+        ],
+        "DeleteObjects": [
+          "copy-delete-multipart"
+        ],
+        "CreateMultipartUpload": [
+          "copy-delete-multipart"
+        ],
+        "UploadPart": [
+          "copy-delete-multipart"
+        ],
+        "CompleteMultipartUpload": [
+          "copy-delete-multipart"
+        ],
+        "AbortMultipartUpload": [
+          "copy-delete-multipart"
+        ],
+        "GetBucketNotificationConfiguration": [
+          "notifications-list-objects-v1"
+        ],
+        "PutBucketNotificationConfiguration": [
+          "notifications-list-objects-v1"
+        ],
+        "ListObjectsV2": [
+          "list-objects-v2-prefix"
+        ],
+        "ListObjects": [
+          "notifications-list-objects-v1"
+        ],
+        "ListObjectVersions": [
+          "list-object-versions"
+        ],
+        "PutBucketVersioning / GetBucketVersioning": [
+          "bucket-state-config"
+        ],
+        "PutBucketEncryption / GetBucketEncryption / DeleteBucketEncryption": [
+          "bucket-state-config"
+        ],
+        "PutBucketLifecycleConfiguration / Get / DeleteBucketLifecycle": [
+          "bucket-state-config"
+        ],
+        "PutBucketTagging / GetBucketTagging / DeleteBucketTagging": [
+          "bucket-state-config"
+        ],
+        "PutBucketCors / GetBucketCors / DeleteBucketCors": [
+          "bucket-state-config"
+        ]
+      }
+    },
+    "Lambda": {
+      "packages": [
+        "lambda"
+      ],
+      "operations": {
+        "CreateFunction": [
+          "function-crud-lifecycle"
+        ],
+        "ListFunctions": [
+          "list-functions-after-create"
+        ],
+        "GetFunction": [
+          "get-function-code-location"
+        ],
+        "DeleteFunction": [
+          "function-crud-lifecycle"
+        ],
+        "InvokeFunction": [
+          "invoke-sync-payload"
+        ],
+        "UpdateFunctionCode": [
+          "update-function-code"
+        ],
+        "UpdateFunctionConfiguration": [
+          "update-config-layer-catalog"
+        ],
+        "CreateEventSourceMapping": [
+          "esm-sqs-lifecycle"
+        ],
+        "ListEventSourceMappings": [
+          "esm-sqs-lifecycle"
+        ],
+        "GetEventSourceMapping": [
+          "esm-sqs-lifecycle"
+        ],
+        "DeleteEventSourceMapping": [
+          "esm-sqs-lifecycle"
+        ],
+        "CreateFunctionUrlConfig": [
+          "function-url-invoke"
+        ],
+        "GetFunctionUrlConfig": [
+          "function-url-invoke"
+        ],
+        "DeleteFunctionUrlConfig": [
+          "function-url-invoke"
+        ],
+        "Function URL HTTP invoke": [
+          "function-url-invoke"
+        ],
+        "InvokeFunction (Event)": [
+          "invoke-async-event"
+        ],
+        "PublishLayerVersion": [
+          "layer-invoke"
+        ],
+        "ListLayers": [
+          "update-config-layer-catalog"
+        ],
+        "ListLayerVersions": [
+          "update-config-layer-catalog"
+        ],
+        "GetLayerVersion": [
+          "update-config-layer-catalog"
+        ],
+        "DeleteLayerVersion": [
+          "update-config-layer-catalog"
+        ],
+        "CreateFunction (`Layers`)": [
+          "layer-invoke"
+        ]
+      }
+    },
+    "API Gateway": {
+      "packages": [
+        "apigateway"
+      ],
+      "operations": {
+        "CreateRestApi": [
+          "rest-api-crud-lifecycle"
+        ],
+        "GetRestApis": [
+          "rest-api-crud-lifecycle"
+        ],
+        "GetRestApi": [
+          "rest-api-crud-lifecycle"
+        ],
+        "DeleteRestApi": [
+          "rest-api-crud-lifecycle"
+        ],
+        "CreateResource": [
+          "proxy-integration-lifecycle"
+        ],
+        "PutMethod": [
+          "proxy-integration-lifecycle"
+        ],
+        "PutIntegration": [
+          "proxy-integration-lifecycle"
+        ],
+        "CreateDeployment": [
+          "deployment-stage-lifecycle"
+        ],
+        "CreateStage": [
+          "deployment-stage-lifecycle"
+        ],
+        "Stage HTTP invoke": [
+          "stage-http-invoke"
+        ],
+        "GetResources / GetResource / GetMethod / GetIntegration": [
+          "terraform-refresh-destroy"
+        ],
+        "GetDeployment / GetStage": [
+          "terraform-refresh-destroy"
+        ],
+        "DeleteStage / DeleteDeployment / DeleteResource / DeleteMethod / DeleteIntegration": [
+          "terraform-refresh-destroy"
+        ],
+        "Lambda AddPermission / RemovePermission / GetPolicy": [
+          "terraform-refresh-destroy"
+        ]
+      }
+    },
+    "Secrets Manager": {
+      "packages": [
+        "secretsmanager"
+      ],
+      "operations": {
+        "CreateSecret": [
+          "secret-crud-lifecycle"
+        ],
+        "GetSecretValue": [
+          "secret-crud-lifecycle",
+          "get-secret-value"
+        ],
+        "ListSecrets": [
+          "secret-crud-lifecycle"
+        ],
+        "DeleteSecret": [
+          "secret-crud-lifecycle"
+        ],
+        "TagResource": [
+          "secret-tags"
+        ],
+        "UntagResource": [
+          "secret-tags"
+        ]
+      }
+    },
+    "KMS": {
+      "packages": [
+        "kms"
+      ],
+      "operations": {
+        "CreateKey": [
+          "cmk-alias-lifecycle",
+          "encrypt-decrypt-roundtrip"
+        ],
+        "DescribeKey": [
+          "cmk-alias-lifecycle"
+        ],
+        "GetKeyPolicy": [
+          "cmk-alias-lifecycle"
+        ],
+        "GetKeyRotationStatus": [
+          "cmk-alias-lifecycle"
+        ],
+        "EnableKeyRotation / DisableKeyRotation": [
+          "cmk-alias-lifecycle"
+        ],
+        "CreateAlias": [
+          "cmk-alias-lifecycle"
+        ],
+        "UpdateAlias": [
+          "update-alias"
+        ],
+        "ListAliases": [
+          "cmk-alias-lifecycle"
+        ],
+        "Encrypt": [
+          "encrypt-decrypt-roundtrip"
+        ],
+        "Decrypt": [
+          "encrypt-decrypt-roundtrip"
+        ],
+        "DeleteAlias": [
+          "cmk-alias-lifecycle"
+        ],
+        "ScheduleKeyDeletion": [
+          "cmk-alias-lifecycle"
+        ],
+        "ListResourceTags": [
+          "cmk-alias-lifecycle"
+        ],
+        "TagResource": [
+          "cmk-alias-lifecycle"
+        ],
+        "UntagResource": [
+          "cmk-alias-lifecycle"
+        ]
+      }
+    },
+    "Cognito (Identity Provider)": {
+      "packages": [
+        "cognito"
+      ],
+      "operations": {
+        "CreateUserPool": [
+          "user-pool-client-lifecycle"
+        ],
+        "DescribeUserPool": [
+          "user-pool-client-lifecycle"
+        ],
+        "ListUserPools": [
+          "public-auth-groups-domain"
+        ],
+        "DeleteUserPool": [
+          "user-pool-client-lifecycle"
+        ],
+        "UpdateUserPool": [
+          "admin-pool-client-depth"
+        ],
+        "CreateUserPoolClient": [
+          "user-pool-client-lifecycle"
+        ],
+        "DescribeUserPoolClient": [
+          "admin-pool-client-depth"
+        ],
+        "ListUserPoolClients": [
+          "user-pool-client-lifecycle"
+        ],
+        "DeleteUserPoolClient": [
+          "user-pool-client-lifecycle"
+        ],
+        "UpdateUserPoolClient": [
+          "admin-pool-client-depth"
+        ],
+        "CreateGroup / GetGroup / ListGroups / DeleteGroup": [
+          "public-auth-groups-domain"
+        ],
+        "CreateUserPoolDomain / Describe / Delete": [
+          "public-auth-groups-domain"
+        ],
+        "JWKS GET `/{poolId}/.well-known/jwks.json`": [
+          "admin-auth-jwks"
+        ],
+        "AdminCreateUser / AdminGetUser": [
+          "admin-auth-jwks"
+        ],
+        "AdminSetUserPassword / AdminConfirmSignUp": [
+          "admin-auth-jwks"
+        ],
+        "AdminEnableUser / AdminDisableUser": [
+          "admin-pool-client-depth"
+        ],
+        "AdminInitiateAuth": [
+          "admin-auth-jwks"
+        ],
+        "InitiateAuth / RespondToAuthChallenge": [
+          "public-auth-groups-domain"
+        ],
+        "SignUp / ConfirmSignUp": [
+          "public-auth-groups-domain"
+        ],
+        "ForgotPassword / ConfirmForgotPassword": [
+          "public-auth-groups-domain"
+        ],
+        "ChangePassword": [
+          "public-auth-groups-domain"
+        ],
+        "SetUserPoolMfaConfig / GetUserPoolMfaConfig": [
+          "admin-pool-client-depth"
+        ],
+        "TagResource": [
+          "user-pool-tags"
+        ],
+        "UntagResource": [
+          "user-pool-tags"
+        ],
+        "ListTagsForResource": [
+          "user-pool-tags"
+        ],
+        "AddCustomAttributes": [
+          "admin-pool-client-depth"
+        ],
+        "ListUsers": [
+          "admin-pool-client-depth"
+        ]
+      }
+    },
+    "SES (Simple Email Service)": {
+      "packages": [
+        "ses"
+      ],
+      "operations": {
+        "VerifyEmailIdentity / DeleteIdentity / ListIdentities": [
+          "identity-template-lifecycle"
+        ],
+        "GetIdentityVerificationAttributes": [
+          "identity-template-lifecycle"
+        ],
+        "CreateTemplate / Get / Update / Delete / ListTemplates": [
+          "identity-template-lifecycle"
+        ],
+        "SendEmail / SendTemplatedEmail / SendRawEmail": [
+          "send-templated-email"
+        ]
+      }
+    },
+    "SNS (Simple Notification Service)": {
+      "packages": [
+        "sns"
+      ],
+      "operations": {
+        "CreateTopic": [
+          "topic-publish-lifecycle"
+        ],
+        "DeleteTopic": [
+          "topic-publish-lifecycle"
+        ],
+        "ListTopics": [
+          "topic-publish-lifecycle"
+        ],
+        "GetTopicAttributes": [
+          "topic-publish-lifecycle"
+        ],
+        "SetTopicAttributes": [
+          "set-topic-display-name"
+        ],
+        "Publish": [
+          "topic-publish-lifecycle",
+          "subscribe-sqs-fanout"
+        ],
+        "GetSubscriptionAttributes": [
+          "subscribe-sqs-fanout"
+        ],
+        "Subscribe": [
+          "subscribe-sqs-fanout"
+        ],
+        "Unsubscribe": [
+          "subscribe-sqs-fanout"
+        ],
+        "ListSubscriptionsByTopic": [
+          "subscribe-sqs-fanout"
+        ]
+      }
+    },
+    "EventBridge (CloudWatch Events)": {
+      "packages": [
+        "eventbridge"
+      ],
+      "operations": {
+        "PutRule / DeleteRule / DescribeRule / ListRules": [
+          "rule-target-lifecycle"
+        ],
+        "EnableRule / DisableRule": [
+          "rule-target-lifecycle"
+        ],
+        "PutTargets / RemoveTargets / ListTargetsByRule": [
+          "rule-target-lifecycle"
+        ],
+        "Schedule → Lambda Invoke": [
+          "schedule-lambda-invoke"
+        ],
+        "PutEvents (default + custom bus)": [
+          "custom-bus-lifecycle"
+        ],
+        "CreateEventBus / DeleteEventBus / DescribeEventBus / ListEventBuses": [
+          "custom-bus-lifecycle"
+        ],
+        "CreateArchive / DescribeArchive / ListArchives / UpdateArchive / DeleteArchive": [
+          "archive-replay-lifecycle"
+        ],
+        "StartReplay / DescribeReplay / ListReplays / CancelReplay": [
+          "archive-replay-lifecycle"
+        ],
+        "Schema registry": [
+          "schema-registry-discovery"
+        ]
+      }
+    },
+    "CloudWatch Logs": {
+      "packages": [
+        "cloudwatch"
+      ],
+      "operations": {
+        "CreateLogGroup / DeleteLogGroup / DescribeLogGroups": [
+          "log-group-lifecycle"
+        ],
+        "CreateLogStream / DeleteLogStream / DescribeLogStreams": [
+          "put-log-events"
+        ],
+        "PutLogEvents": [
+          "put-log-events"
+        ],
+        "GetLogEvents": [
+          "get-log-events"
+        ],
+        "FilterLogEvents": [
+          "filter-log-events"
+        ],
+        "StartQuery / GetQueryResults / StopQuery": [
+          "logs-insights",
+          "logs-insights-depth",
+          "logs-insights-parse",
+          "logs-insights-bin",
+          "logs-insights-pipeline"
+        ]
+      }
+    },
+    "CloudWatch Metrics": {
+      "packages": [
+        "cloudwatchmetrics",
+        "cloudwatchdashboards",
+        "cloudwatchalarms"
+      ],
+      "operations": {
+        "PutMetricData": [
+          "put-list-metrics"
+        ],
+        "ListMetrics": [
+          "put-list-metrics"
+        ],
+        "GetMetricStatistics": [
+          "get-metric-statistics"
+        ],
+        "GetMetricData": [
+          "get-metric-data"
+        ],
+        "PutDashboard": [
+          "put-get-dashboard"
+        ],
+        "GetDashboard": [
+          "put-get-dashboard"
+        ],
+        "ListDashboards": [
+          "list-dashboards"
+        ],
+        "DeleteDashboards": [
+          "delete-dashboards"
+        ],
+        "Alarms": [
+          "put-describe-alarms",
+          "delete-alarms",
+          "alarm-evaluation",
+          "alarm-eval-depth"
+        ]
+      }
+    },
+    "VPC (EC2 networking)": {
+      "packages": [
+        "vpc",
+        "ec2"
+      ],
+      "operations": {
+        "CreateVpc / DescribeVpcs / DeleteVpc": [
+          "vpc-subnet-sg-lifecycle"
+        ],
+        "CreateSubnet / DescribeSubnets / DeleteSubnet": [
+          "vpc-subnet-sg-lifecycle"
+        ],
+        "CreateSecurityGroup + ingress/egress": [
+          "vpc-subnet-sg-lifecycle"
+        ],
+        "IGW / route tables / gateway endpoints": [
+          "igw-route-table-gateway-endpoint"
+        ],
+        "Interface VPC endpoints": [
+          "interface-vpc-endpoint-lifecycle"
+        ],
+        "NAT Gateway + Elastic IP": [
+          "nat-gateway-lifecycle"
+        ],
+        "Network ACLs": [
+          "network-acl-lifecycle"
+        ],
+        "Lambda VpcConfig": [
+          "lambda-vpc-proxy-reachability"
+        ],
+        "DescribeAvailabilityZones / DescribeInstances": [
+          "describe-availability-zones",
+          "instance-metadata-lifecycle"
+        ],
+        "RunInstances / TerminateInstances": [
+          "instance-metadata-lifecycle",
+          "instance-ssh-sidecar"
+        ],
+        "ImportKeyPair / DescribeKeyPairs / DeleteKeyPair": [
+          "ec2-keypair-lifecycle"
+        ],
+        "DescribeImages": [
+          "ec2-describe-images"
+        ],
+        "CreateLaunchTemplate / DescribeLaunchTemplates / DeleteLaunchTemplate": [
+          "ec2-launch-template-lifecycle"
+        ]
+      }
+    },
+    "Auto Scaling (EC2 capacity)": {
+      "packages": [
+        "ec2"
+      ],
+      "operations": {
+        "CreateAutoScalingGroup / UpdateAutoScalingGroup / DeleteAutoScalingGroup": [
+          "autoscaling-launch-template-group"
+        ],
+        "DescribeAutoScalingGroups / SetDesiredCapacity": [
+          "autoscaling-launch-template-group"
+        ],
+        "DescribeAutoScalingInstances": [
+          "autoscaling-launch-template-group"
+        ],
+        "DescribeScalingActivities": [
+          "autoscaling-launch-template-group"
+        ]
+      }
+    },
+    "EBS (EC2 API)": {
+      "packages": [
+        "ec2"
+      ],
+      "operations": {
+        "CreateVolume / DescribeVolumes / DeleteVolume": [
+          "ebs-volume-attach-lifecycle"
+        ],
+        "AttachVolume / DetachVolume": [
+          "ebs-volume-attach-lifecycle"
+        ]
+      }
+    },
+    "RDS (Postgres sidecar)": {
+      "packages": [
+        "rds"
+      ],
+      "operations": {
+        "CreateDBSubnetGroup / Describe / Modify / Delete": [
+          "db-instance-lifecycle",
+          "db-proxy-tcp-connect"
+        ],
+        "CreateDBParameterGroup / Describe / Delete": [
+          "db-instance-lifecycle"
+        ],
+        "ModifyDBParameterGroup / DescribeDBParameters": [
+          "db-instance-lifecycle"
+        ],
+        "ModifyDBInstance": [
+          "db-instance-lifecycle"
+        ],
+        "CreateDBInstance / Describe / Delete": [
+          "db-instance-lifecycle",
+          "db-proxy-tcp-connect"
+        ],
+        "CreateDBProxy / Describe / Delete": [
+          "db-proxy-tcp-connect"
+        ],
+        "ModifyDBProxy": [
+          "db-proxy-tcp-connect"
+        ],
+        "RegisterDBProxyTargets / DescribeDBProxyTargets / DeregisterDBProxyTargets": [
+          "db-proxy-tcp-connect"
+        ],
+        "ModifyDBProxyTargetGroup / DescribeDBProxyTargetGroups": [
+          "db-proxy-tcp-connect"
+        ]
+      }
+    },
+    "IAM": {
+      "packages": [
+        "iam"
+      ],
+      "operations": {
+        "CreateRole / GetRole / UpdateRole / DeleteRole": [
+          "rds-proxy-role-lifecycle",
+          "missing-role"
+        ],
+        "TagRole / ListRoleTags / UntagRole": [
+          "role-tags-lifecycle"
+        ],
+        "TagPolicy / ListPolicyTags / UntagPolicy": [
+          "policy-tags-lifecycle"
+        ],
+        "CreatePolicy / GetPolicy / DeletePolicy": [
+          "rds-proxy-role-lifecycle",
+          "managed-policy-get"
+        ],
+        "AttachRolePolicy / DetachRolePolicy / ListAttachedRolePolicies": [
+          "rds-proxy-role-lifecycle"
+        ],
+        "PutRolePolicy / GetRolePolicy / DeleteRolePolicy": [
+          "role-inline-policy"
+        ],
+        "ListRoles": [
+          "list-roles-after-create"
+        ]
+      }
+    },
+    "Route 53": {
+      "packages": [
+        "route53"
+      ],
+      "operations": {
+        "CreateHostedZone": [
+          "hosted-zone-record-lifecycle",
+          "cname-record-upsert",
+          "delete-empty-hosted-zone"
+        ],
+        "ListHostedZones": [
+          "hosted-zone-record-lifecycle"
+        ],
+        "GetHostedZone": [
+          "hosted-zone-record-lifecycle",
+          "delete-empty-hosted-zone"
+        ],
+        "ChangeResourceRecordSets": [
+          "hosted-zone-record-lifecycle",
+          "cname-record-upsert"
+        ],
+        "ListResourceRecordSets": [
+          "hosted-zone-record-lifecycle"
+        ],
+        "DeleteHostedZone": [
+          "delete-empty-hosted-zone",
+          "hosted-zone-record-lifecycle"
+        ],
+        "GetChange": [
+          "hosted-zone-record-lifecycle"
+        ]
+      }
+    },
+    "ACM": {
+      "packages": [
+        "acm"
+      ],
+      "operations": {
+        "RequestCertificate": [
+          "certificate-request-describe-list",
+          "certificate-client-token-idempotency"
+        ],
+        "DescribeCertificate": [
+          "certificate-request-describe-list"
+        ],
+        "ListCertificates": [
+          "certificate-request-describe-list"
+        ],
+        "DeleteCertificate": [
+          "certificate-tags-delete"
+        ],
+        "ListTagsForCertificate": [
+          "certificate-tags-delete"
+        ]
+      }
+    },
+    "CloudFront": {
+      "packages": [
+        "cloudfront"
+      ],
+      "operations": {
+        "CreateOriginAccessControl": [
+          "oac-create-get"
+        ],
+        "GetOriginAccessControl": [
+          "oac-create-get"
+        ],
+        "CreateDistribution": [
+          "distribution-oac-lifecycle"
+        ],
+        "GetDistribution": [
+          "distribution-oac-lifecycle"
+        ],
+        "ListDistributions": [
+          "distribution-oac-lifecycle"
+        ],
+        "GetDistributionConfig": [
+          "distribution-config-update-delete"
+        ],
+        "UpdateDistribution": [
+          "distribution-config-update-delete"
+        ],
+        "DeleteDistribution": [
+          "distribution-config-update-delete"
+        ],
+        "DeleteOriginAccessControl": [
+          "distribution-config-update-delete"
+        ],
+        "ListCachePolicies": [
+          "managed-cache-policies"
+        ],
+        "GetCachePolicy": [
+          "managed-cache-policies"
+        ],
+        "TagResource": [
+          "distribution-tags"
+        ]
+      }
+    },
+    "CloudFormation": {
+      "packages": [
+        "cloudformation"
+      ],
+      "operations": {
+        "CreateStack": [
+          "stack-lifecycle",
+          "nested-stack",
+          "ec2-launch-template-asg-stack"
+        ],
+        "UpdateStack": [
+          "stack-lifecycle"
+        ],
+        "DeleteStack": [
+          "stack-lifecycle"
+        ],
+        "DescribeStacks": [
+          "stack-lifecycle"
+        ],
+        "DescribeStackEvents": [
+          "stack-lifecycle"
+        ],
+        "DescribeStackResources": [
+          "stack-lifecycle"
+        ],
+        "ListStackResources": [
+          "stack-lifecycle"
+        ],
+        "ValidateTemplate": [
+          "validate-template"
+        ]
+      }
+    },
+    "Cost Explorer (local estimate)": {
+      "packages": [
+        "cost"
+      ],
+      "operations": {
+        "GetCostAndUsage": [
+          "get-cost-and-usage"
+        ],
+        "Lambda GB-Second metering": [
+          "api-metering"
+        ],
+        "Simulith inventory refresh": [
+          "inventory-refresh"
+        ]
+      }
+    }
+  }
+}

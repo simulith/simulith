@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "eventbridge",
+  "description": "Five pinned harnesses exercising Amazon EventBridge (events API) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-eb-rule",
+      "name": "boto3 schedule rule lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "eventbridge",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-eb-' + uuid.uuid4().hex[:8]\nev = boto3.client('events')\nev.put_rule(Name=name, ScheduleExpression='rate(1 hour)', State='ENABLED')\nd = ev.describe_rule(Name=name)\nassert d['Name'] == name and d['State'] == 'ENABLED', d\nev.delete_rule(Name=name)\nprint('boto3 eb rule passed')"
+      ]
+    },
+    {
+      "id": "boto3-eb-put-events",
+      "name": "boto3 PutEvents",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "eventbridge",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import json, boto3\nev = boto3.client('events')\nout = ev.put_events(Entries=[{'Source': 'per.svc.probe', 'DetailType': 'ProbeEvent', 'Detail': json.dumps({\"ok\": True})}])\nassert out['FailedEntryCount'] == 0, out\nprint('boto3 eb put_events passed')"
+      ]
+    },
+    {
+      "id": "boto3-eb-bus",
+      "name": "boto3 custom event bus",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "eventbridge",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nbus = 'per-svc-bus-' + uuid.uuid4().hex[:8]\nev = boto3.client('events')\nev.create_event_bus(Name=bus)\nnames = {b['Name'] for b in ev.list_event_buses()['EventBuses']}\nassert bus in names, names\nd = ev.describe_event_bus(Name=bus)\nassert d['Name'] == bus\nev.delete_event_bus(Name=bus)\nprint('boto3 eb bus passed')"
+      ]
+    },
+    {
+      "id": "boto3-eb-list-enable",
+      "name": "boto3 ListRules + Enable/Disable",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "eventbridge",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-list-' + uuid.uuid4().hex[:8]\nev = boto3.client('events')\nev.put_rule(Name=name, ScheduleExpression='rate(2 hours)', State='ENABLED')\nrules = {r['Name'] for r in ev.list_rules()['Rules']}\nassert name in rules, rules\nev.disable_rule(Name=name)\nassert ev.describe_rule(Name=name)['State'] == 'DISABLED'\nev.enable_rule(Name=name)\nev.delete_rule(Name=name)\nprint('boto3 eb list enable passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-eb-sdk",
+      "name": "Serverless examples + SDK v3 EventBridge",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "eventbridge",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-scheduled-cron",
+      "setup": ["npm", "install", "@aws-sdk/client-eventbridge"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { EventBridgeClient, PutRuleCommand, DescribeRuleCommand, DeleteRuleCommand } from '@aws-sdk/client-eventbridge';\nconst name = `sls-eb-${randomUUID().slice(0, 8)}`;\nconst eb = new EventBridgeClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nawait eb.send(new PutRuleCommand({ Name: name, ScheduleExpression: 'rate(5 minutes)', State: 'ENABLED' }));\nconst d = await eb.send(new DescribeRuleCommand({ Name: name }));\nif (d.Name !== name) throw new Error('bad rule: ' + JSON.stringify(d));\nawait eb.send(new DeleteRuleCommand({ Name: name }));\nconsole.log('serverless node eventbridge sdk passed');"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "dynamodb": {
+    "tables": [
+      {
+        "name": "Demo",
+        "definition": {
+          "TableName": "Demo",
+          "KeySchema": [
+            { "AttributeName": "Id", "KeyType": "HASH" }
+          ],
+          "AttributeDefinitions": [
+            { "AttributeName": "Id", "AttributeType": "S" }
+          ],
+          "BillingMode": "PAY_PER_REQUEST"
+        },
+        "items": [
+          { "Id": { "S": "1" }, "Name": { "S": "Alice" } },
+          { "Id": { "S": "2" }, "Name": { "S": "Bob" } }
+        ]
+      }
+    ]
+  },
+  "sqs": {
+    "queues": [
+      {
+        "name": "demo-queue",
+        "queueUrl": "http://127.0.0.1:4566/000000000000/demo-queue",
+        "messages": [
+          { "body": "hello from seed", "delaySeconds": 0 }
+        ]
+      }
+    ]
+  },
+  "ssm": {
+    "parameters": [
+      {
+        "name": "/app/demo/api-url",
+        "type": "String",
+        "value": "http://localhost:8080",
+        "version": 1,
+        "lastModified": "2026-01-01T00:00:00Z"
+      },
+      {
+        "name": "/app/demo/env",
+        "type": "String",
+        "value": "local",
+        "version": 1,
+        "lastModified": "2026-01-01T00:00:00Z"
+      }
+    ]
+  },
+  "s3": {
+    "buckets": [
+      {
+        "name": "demo-bucket",
+        "notification": {
+          "lambdaFunctionConfigurations": [
+            {
+              "id": "seed-demo-bucket-uploads",
+              "functionName": "demo-fn",
+              "events": ["s3:ObjectCreated:*"],
+              "filterPrefix": "uploads/"
+            }
+          ]
+        },
+        "objects": [
+          {
+            "key": "readme.txt",
+            "body": "hello from seed",
+            "contentType": "text/plain"
+          },
+          {
+            "key": "config/app.json",
+            "body": "{\"env\":\"local\",\"source\":\"seed\"}",
+            "contentType": "application/json"
+          }
+        ]
+      }
+    ]
+  },
+  "lambda": {
+    "functions": [
+      {
+        "name": "demo-fn",
+        "runtime": "nodejs20.x",
+        "handler": "index.handler",
+        "role": "arn:aws:iam::000000000000:role/demo",
+        "handlerSource": "exports.handler = async (event) => ({ ok: true, source: 'seed', echoed: event });",
+        "timeout": 10,
+        "memorySize": 128
+      }
+    ],
+    "eventSourceMappings": [
+      {
+        "uuid": "seed-esm-demo-fn-demo-queue",
+        "functionName": "demo-fn",
+        "eventSourceArn": "arn:aws:sqs:us-east-1:000000000000:demo-queue",
+        "batchSize": 10,
+        "enabled": false
+      }
+    ]
+  },
+  "apigateway": {
+    "restApis": [
+      {
+        "id": "demoapi001",
+        "name": "demo-api",
+        "description": "Seed demo REST API with Lambda proxy to demo-fn",
+        "proxyFunction": "demo-fn",
+        "stageName": "dev"
+      }
+    ]
+  },
+  "secretsmanager": {
+    "secrets": [
+      {
+        "name": "demo-secret",
+        "secretString": "hello from seed",
+        "description": "Seed demo secret",
+        "createdAt": "2026-01-01T00:00:00Z"
+      }
+    ]
+  },
+  "eventbridge": {
+    "rules": [
+      {
+        "name": "demo-rule",
+        "scheduleExpression": "rate(5 minutes)",
+        "state": "ENABLED",
+        "description": "Seed demo schedule rule → demo-fn",
+        "eventBusName": "default",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "targets": [
+          {
+            "id": "1",
+            "functionName": "demo-fn"
+          }
+        ]
+      }
+    ]
+  },
+  "cloudwatchLogs": {
+    "logGroups": [
+      {
+        "name": "/aws/lambda/demo-fn",
+        "creationTimeMs": 1735689600000,
+        "streams": [
+          {
+            "name": "2026/01/01/[$LATEST]demo000000000001",
+            "creationTimeMs": 1735689600000,
+            "events": [
+              {
+                "message": "START RequestId: demo-seed",
+                "timestampMs": 1735689601000,
+                "ingestionTimeMs": 1735689601000
+              },
+              {
+                "message": "hello from seed",
+                "timestampMs": 1735689602000,
+                "ingestionTimeMs": 1735689602000
+              },
+              {
+                "message": "END RequestId: demo-seed",
+                "timestampMs": 1735689603000,
+                "ingestionTimeMs": 1735689603000
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "cognito": {
+    "userPools": [
+      {
+        "id": "us-east-1_demopool1",
+        "name": "demo-pool",
+        "createdAt": "2026-01-01T00:00:00Z",
+        "clients": [
+          {
+            "clientId": "seeddemoclient000000000001",
+            "clientName": "demo-client"
+          }
+        ],
+        "groups": [
+          {
+            "groupName": "admin",
+            "description": "Seed demo group"
+          }
+        ]
+      }
+    ]
+  },
+  "ses": {
+    "identities": [
+      {
+        "email": "demo@simulith.local",
+        "createdAt": "2026-01-01T00:00:00Z"
+      }
+    ],
+    "templates": [
+      {
+        "name": "demo-template",
+        "subject": "Welcome to Simulith {{name}}",
+        "htmlPart": "<p>Hello {{name}} — seeded message from Simulith.</p>",
+        "textPart": "Hello {{name}} — seeded message from Simulith.",
+        "createdAt": "2026-01-01T00:00:00Z"
+      }
+    ],
+    "outboxMessages": [
+      {
+        "source": "demo@simulith.local",
+        "toAddresses": ["user@example.com"],
+        "templateName": "demo-template",
+        "templateData": "{\"name\":\"seed\"}",
+        "subject": "Welcome to Simulith seed",
+        "htmlBody": "<p>Hello seed — seeded message from Simulith.</p>",
+        "textBody": "Hello seed — seeded message from Simulith.",
+        "createdAt": "2026-01-01T00:00:00Z"
+      }
+    ]
+  },
+  "vpc": {
+    "vpcs": [
+      {
+        "id": "vpc-0demovpc00000001",
+        "cidrBlock": "10.0.0.0/16",
+        "enableDnsSupport": true,
+        "enableDnsHostnames": true,
+        "tags": { "Name": "demo-vpc" }
+      }
+    ],
+    "subnets": [
+      {
+        "id": "subnet-0demosub0000001",
+        "vpcId": "vpc-0demovpc00000001",
+        "cidrBlock": "10.0.1.0/24",
+        "availabilityZone": "us-east-1a",
+        "tags": { "Name": "demo-database-subnet" }
+      }
+    ],
+    "securityGroups": [
+      {
+        "id": "sg-0demopgsg00000001",
+        "vpcId": "vpc-0demovpc00000001",
+        "groupName": "demo-postgres-sg",
+        "description": "RDS Postgres access from VPC",
+        "ingressRules": [
+          {
+            "ipProtocol": "tcp",
+            "fromPort": 5432,
+            "toPort": 5432,
+            "cidrIpv4": "10.0.0.0/16"
+          }
+        ],
+        "egressRules": [
+          {
+            "ipProtocol": "-1",
+            "fromPort": -1,
+            "toPort": -1,
+            "cidrIpv4": "0.0.0.0/0"
+          }
+        ]
+      },
+      {
+        "id": "sg-0demoec2sg0000001",
+        "vpcId": "vpc-0demovpc00000001",
+        "groupName": "demo-ec2-sg",
+        "description": "SSH sidecar ingress for Console EC2 workshop",
+        "ingressRules": [
+          {
+            "ipProtocol": "tcp",
+            "fromPort": 22,
+            "toPort": 22,
+            "cidrIpv4": "10.0.0.0/16"
+          }
+        ],
+        "egressRules": [
+          {
+            "ipProtocol": "-1",
+            "fromPort": -1,
+            "toPort": -1,
+            "cidrIpv4": "0.0.0.0/0"
+          }
+        ]
+      }
+    ]
+  },
+  "rds": {
+    "instances": [
+      {
+        "identifier": "demo-db",
+        "engine": "postgres",
+        "engineVersion": "15.13",
+        "dbName": "demoapp",
+        "masterUsername": "demoapp",
+        "masterUserPassword": "local-dev-password"
+      }
+    ]
+  },
+  "kms": {
+    "keys": [
+      {
+        "keyId": "11111111-1111-4111-8111-111111111111",
+        "description": "Seed demo CMK for Secrets Manager",
+        "aliases": ["alias/demo-key"]
+      }
+    ]
+  },
+  "iam": {
+    "roles": [
+      {
+        "name": "demo-rds-proxy-role",
+        "description": "Seed RDS Proxy IAM role",
+        "assumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"rds.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "policies": [
+          {
+            "name": "demo-rds-proxy-policy",
+            "document": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"secretsmanager:GetSecretValue\",\"kms:Decrypt\"],\"Resource\":[\"*\"]}]}"
+          }
+        ]
+      }
+    ]
+  },
+  "route53": {
+    "hostedZones": [
+      {
+        "zoneId": "Z0DEMOZONE00000001",
+        "name": "demo.simulith.local",
+        "callerReference": "seed-demo-zone",
+        "comment": "Seed demo hosted zone for Console /route53",
+        "recordSets": [
+          {
+            "name": "www",
+            "type": "A",
+            "ttl": 300,
+            "records": ["127.0.0.1"]
+          },
+          {
+            "name": "cdn",
+            "type": "CNAME",
+            "ttl": 300,
+            "records": ["d0democdn00001.cloudfront.net"]
+          }
+        ]
+      }
+    ]
+  },
+  "acm": {
+    "certificates": [
+      {
+        "certificateId": "22222222-2222-4222-8222-222222222222",
+        "domainName": "demo.simulith.local",
+        "subjectAlternativeNames": ["www.demo.simulith.local"],
+        "validationMethod": "DNS",
+        "status": "ISSUED",
+        "clientToken": "seed-demo-cert"
+      }
+    ]
+  },
+  "cloudfront": {
+    "originAccessControls": [
+      {
+        "id": "E0DEMOOAC00001",
+        "name": "demo-cdn-oac",
+        "description": "Seed OAC for demo-bucket CDN",
+        "originType": "s3",
+        "signingBehavior": "always",
+        "signingProtocol": "sigv4"
+      }
+    ],
+    "distributions": [
+      {
+        "id": "E0DEMOCF00001",
+        "domainName": "d0democdn00001.cloudfront.net",
+        "callerReference": "seed-demo-cdn",
+        "comment": "Seed demo CloudFront distribution for Console /cloudfront",
+        "defaultRootObject": "index.html",
+        "enabled": true,
+        "originId": "s3-demo-bucket",
+        "originDomainName": "demo-bucket.s3.amazonaws.com",
+        "originAccessControlId": "E0DEMOOAC00001",
+        "targetOriginId": "s3-demo-bucket",
+        "viewerProtocolPolicy": "redirect-to-https"
+      }
+    ]
+  }
+}

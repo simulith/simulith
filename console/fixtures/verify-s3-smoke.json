@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "service": "s3",
+  "mode": "smoke",
+  "timestamp": "2026-07-08T12:00:00Z",
+  "region": "us-east-1",
+  "simulithEndpoint": "http://127.0.0.1:4566",
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0
+  },
+  "scenarios": [
+    { "name": "create-list-delete-bucket", "passed": true },
+    { "name": "put-get-object", "passed": true },
+    { "name": "head-object", "passed": true },
+    { "name": "delete-object", "passed": true },
+    { "name": "list-objects-v2-prefix", "passed": true },
+    { "name": "object-round-trip", "passed": true }
+  ]
+}

@@ -1,0 +1,43 @@
+# Simulith all-in-one — published images (no repo checkout needed)
+#
+# Runs the full product (runtime + Console) from PUBLISHED images. Unlike
+# docker-compose.all-in-one.yml (which builds from the local repo), this file
+# pulls simulith/simulith + simulith/console, so users can run it standalone.
+#
+# Usage (pick a version tag, or leave latest):
+#   SIMULITH_VERSION=0.1.0 docker compose -f docker-compose.all-in-one.published.yml up
+#   docker compose -f docker-compose.all-in-one.published.yml up            # -> latest
+#
+# Console (single entry URL): http://localhost:9080
+# Override host port: SIMULITH_DEMO_PORT=9090 docker compose -f docker-compose.all-in-one.published.yml up
+#
+# Runtime is NOT published on :4566 by default — Console nginx proxies /runtime and /_simulith.
+# Registries: Docker Hub (primary) simulith/*, GHCR mirror ghcr.io/simulith/*.
+
+services:
+  simulith:
+    image: simulith/simulith:${SIMULITH_VERSION:-latest}
+    environment:
+      SIMULITH_HOST: "0.0.0.0"
+      SIMULITH_PORT: "4566"
+    restart: unless-stopped
+    volumes:
+      - simulith-data:/app/.simulith
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4566/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+  console:
+    image: simulith/console:${SIMULITH_VERSION:-latest}
+    ports:
+      - "${SIMULITH_DEMO_PORT:-9080}:8080"
+    depends_on:
+      simulith:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  simulith-data:

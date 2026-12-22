@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "service": "sqs",
+  "scenario": "set-queue-attributes",
+  "source": "aws",
+  "steps": [
+    {
+      "op": "GetQueueAttributes",
+      "body": {
+        "Attributes": {
+          "VisibilityTimeout": "45"
+        },
+        "ResultMetadata": {}
+      }
+    }
+  ]
+}

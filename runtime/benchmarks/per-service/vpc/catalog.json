@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "vpc",
+  "description": "Five pinned harnesses exercising Amazon VPC networking (EC2 API) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-vpc-route-igw",
+      "name": "boto3 route table + IGW default route",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "vpc",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\noct = 20 + int(uuid.uuid4().hex[:2], 16) % 100\ncidr = f'10.{oct}.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nsub = ec2.create_subnet(VpcId=vpc, CidrBlock=f'10.{oct}.1.0/24', AvailabilityZone='us-east-1a')['Subnet']['SubnetId']\nrt = ec2.create_route_table(VpcId=vpc)['RouteTable']['RouteTableId']\nassoc = ec2.associate_route_table(RouteTableId=rt, SubnetId=sub)['AssociationId']\nigw = ec2.create_internet_gateway()['InternetGateway']['InternetGatewayId']\nec2.attach_internet_gateway(InternetGatewayId=igw, VpcId=vpc)\nec2.create_route(RouteTableId=rt, DestinationCidrBlock='0.0.0.0/0', GatewayId=igw)\nroutes = ec2.describe_route_tables(RouteTableIds=[rt])['RouteTables'][0]['Routes']\nassert any(r.get('GatewayId') == igw and r.get('DestinationCidrBlock') == '0.0.0.0/0' for r in routes), routes\nec2.delete_route(RouteTableId=rt, DestinationCidrBlock='0.0.0.0/0')\nec2.disassociate_route_table(AssociationId=assoc)\nec2.detach_internet_gateway(InternetGatewayId=igw, VpcId=vpc)\nec2.delete_internet_gateway(InternetGatewayId=igw)\nec2.delete_route_table(RouteTableId=rt)\nec2.delete_subnet(SubnetId=sub)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 vpc route igw passed')"
+      ]
+    },
+    {
+      "id": "boto3-vpc-nat-gateway",
+      "name": "boto3 NAT Gateway + route",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "vpc",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\noct = 130 + int(uuid.uuid4().hex[:2], 16) % 50\ncidr = f'10.{oct}.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nsub = ec2.create_subnet(VpcId=vpc, CidrBlock=f'10.{oct}.1.0/24', AvailabilityZone='us-east-1a')['Subnet']['SubnetId']\nalloc = ec2.allocate_address(Domain='vpc')['AllocationId']\nnat = ec2.create_nat_gateway(SubnetId=sub, AllocationId=alloc)['NatGateway']['NatGatewayId']\ndesc = ec2.describe_nat_gateways(NatGatewayIds=[nat])['NatGateways'][0]\nassert desc['NatGatewayId'] == nat, desc\nrt = ec2.create_route_table(VpcId=vpc)['RouteTable']['RouteTableId']\nec2.create_route(RouteTableId=rt, DestinationCidrBlock='0.0.0.0/0', NatGatewayId=nat)\nroutes = ec2.describe_route_tables(RouteTableIds=[rt])['RouteTables'][0]['Routes']\nassert any(r.get('NatGatewayId') == nat for r in routes), routes\nec2.delete_route(RouteTableId=rt, DestinationCidrBlock='0.0.0.0/0')\nec2.delete_route_table(RouteTableId=rt)\nec2.delete_nat_gateway(NatGatewayId=nat)\nec2.release_address(AllocationId=alloc)\nec2.delete_subnet(SubnetId=sub)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 vpc nat passed')"
+      ]
+    },
+    {
+      "id": "boto3-vpc-network-acl",
+      "name": "boto3 Network ACL entry",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "vpc",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\noct = 60 + int(uuid.uuid4().hex[:2], 16) % 40\ncidr = f'10.{oct}.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nnacl = ec2.create_network_acl(VpcId=vpc)['NetworkAcl']['NetworkAclId']\nec2.create_network_acl_entry(NetworkAclId=nacl, RuleNumber=100, Protocol='6', RuleAction='allow', Egress=False, CidrBlock='0.0.0.0/0', PortRange={'From': 443, 'To': 443})\nlisted = ec2.describe_network_acls(NetworkAclIds=[nacl])['NetworkAcls'][0]\nassert any(e.get('RuleNumber') == 100 for e in listed.get('Entries', [])), listed\nec2.delete_network_acl_entry(NetworkAclId=nacl, RuleNumber=100, Egress=False)\nec2.delete_network_acl(NetworkAclId=nacl)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 vpc nacl passed')"
+      ]
+    },
+    {
+      "id": "boto3-vpc-gateway-endpoint",
+      "name": "boto3 S3 gateway VPC endpoint",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "vpc",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\noct = 170 + int(uuid.uuid4().hex[:2], 16) % 30\ncidr = f'10.{oct}.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nrt = ec2.create_route_table(VpcId=vpc)['RouteTable']['RouteTableId']\nep = ec2.create_vpc_endpoint(VpcId=vpc, ServiceName='com.amazonaws.us-east-1.s3', RouteTableIds=[rt], VpcEndpointType='Gateway')['VpcEndpoint']['VpcEndpointId']\nendpoints = ec2.describe_vpc_endpoints(VpcEndpointIds=[ep])['VpcEndpoints']\nassert endpoints[0]['VpcEndpointId'] == ep, endpoints\nec2.delete_vpc_endpoints(VpcEndpointIds=[ep])\nec2.delete_route_table(RouteTableId=rt)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 vpc gateway endpoint passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-vpc-sdk",
+      "name": "Serverless aws-node + SDK v3 VPC route table",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "vpc",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-ec2@3.758.0"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { EC2Client, CreateVpcCommand, CreateRouteTableCommand, DescribeRouteTablesCommand, DeleteRouteTableCommand, DeleteVpcCommand } from '@aws-sdk/client-ec2';\nconst ec2 = new EC2Client({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst oct = 40 + (parseInt(randomUUID().slice(0, 2), 16) % 80);\nconst cidr = `10.${oct}.0.0/16`;\nconst vpc = (await ec2.send(new CreateVpcCommand({ CidrBlock: cidr }))).Vpc?.VpcId;\nif (!vpc) throw new Error('missing vpc');\nconst rtOut = await ec2.send(new CreateRouteTableCommand({ VpcId: vpc }));\nconst rt = rtOut.RouteTable?.RouteTableId;\nif (!rt) throw new Error('missing route table');\nconst listed = (await ec2.send(new DescribeRouteTablesCommand({ RouteTableIds: [rt] }))).RouteTables ?? [];\nif (!listed.some((t) => t.RouteTableId === rt)) throw new Error('route table not found');\nawait ec2.send(new DeleteRouteTableCommand({ RouteTableId: rt }));\nawait ec2.send(new DeleteVpcCommand({ VpcId: vpc }));\nconsole.log('serverless node vpc sdk passed');"
+      ]
+    }
+  ]
+}

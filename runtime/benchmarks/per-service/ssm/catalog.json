@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "ssm",
+  "description": "Five pinned public repos / harnesses exercising SSM Parameter Store against Simulith",
+  "repos": [
+    {
+      "id": "boto3-ssm-lifecycle",
+      "name": "boto3 SSM parameter lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ssm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\npfx = '/per-svc-ssm-' + uuid.uuid4().hex[:8]\nssm = boto3.client('ssm')\nssm.put_parameter(Name=pfx + '/db_host', Value='127.0.0.1', Type='String', Overwrite=True)\nssm.put_parameter(Name=pfx + '/hosts', Value='a,b,c', Type='StringList', Overwrite=True)\nassert ssm.get_parameter(Name=pfx + '/db_host')['Parameter']['Value'] == '127.0.0.1'\nassert len(ssm.get_parameters_by_path(Path=pfx, Recursive=True)['Parameters']) >= 2\nassert len(ssm.describe_parameters(ParameterFilters=[{'Key': 'Name', 'Option': 'BeginsWith', 'Values': [pfx]}])['Parameters']) >= 2\nssm.delete_parameter(Name=pfx + '/db_host')\nssm.delete_parameter(Name=pfx + '/hosts')\nprint('boto3 ssm lifecycle passed')"
+      ]
+    },
+    {
+      "id": "boto3-ssm-securestring",
+      "name": "boto3 SecureString + WithDecryption",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ssm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = '/per-svc-secure-' + uuid.uuid4().hex[:8]\nplain = 'sekret-' + uuid.uuid4().hex\nssm = boto3.client('ssm')\nssm.put_parameter(Name=name, Value=plain, Type='SecureString', Overwrite=True)\ng = ssm.get_parameter(Name=name, WithDecryption=True)\nassert g['Parameter']['Value'] == plain, g\nssm.delete_parameter(Name=name)\nprint('boto3 ssm securestring passed')"
+      ]
+    },
+    {
+      "id": "boto3-ssm-get-parameters",
+      "name": "boto3 GetParameters batch",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ssm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\npfx = '/per-svc-batch-' + uuid.uuid4().hex[:8]\nnames = [pfx + '/a', pfx + '/b']\nssm = boto3.client('ssm')\nfor n, v in zip(names, ['one', 'two']):\n    ssm.put_parameter(Name=n, Value=v, Type='String', Overwrite=True)\nout = ssm.get_parameters(Names=names)\nassert len(out['Parameters']) == 2, out\nvals = {p['Name']: p['Value'] for p in out['Parameters']}\nassert vals[names[0]] == 'one' and vals[names[1]] == 'two'\nfor n in names:\n    ssm.delete_parameter(Name=n)\nprint('boto3 ssm get_parameters passed')"
+      ]
+    },
+    {
+      "id": "boto3-ssm-tags",
+      "name": "boto3 parameter tags",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ssm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = '/per-svc-tags-' + uuid.uuid4().hex[:8]\nssm = boto3.client('ssm')\nssm.put_parameter(Name=name, Value='v', Type='String', Overwrite=True, Tags=[{'Key': 'env', 'Value': 'dev'}])\ntags = ssm.list_tags_for_resource(ResourceType='Parameter', ResourceId=name)['TagList']\nassert any(t['Key'] == 'env' and t['Value'] == 'dev' for t in tags), tags\nssm.add_tags_to_resource(ResourceType='Parameter', ResourceId=name, Tags=[{'Key': 'team', 'Value': 'platform'}])\ntags = ssm.list_tags_for_resource(ResourceType='Parameter', ResourceId=name)['TagList']\nkeys = {t['Key'] for t in tags}\nassert 'env' in keys and 'team' in keys, tags\nssm.delete_parameter(Name=name)\nprint('boto3 ssm tags passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-ssm-sdk",
+      "name": "Serverless template + AWS SDK v3 SSM",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "ssm",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-fetch-file-and-store-in-s3",
+      "setup": ["npm", "install", "@aws-sdk/client-ssm"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { SSMClient, PutParameterCommand, GetParameterCommand, DeleteParameterCommand } from '@aws-sdk/client-ssm';\nconst ssm = new SSMClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst name = `/per-svc-node-${randomUUID().slice(0, 8)}`;\nawait ssm.send(new PutParameterCommand({ Name: name, Value: 'node-value', Type: 'String', Overwrite: true }));\nconst g = await ssm.send(new GetParameterCommand({ Name: name }));\nif (g.Parameter?.Value !== 'node-value') throw new Error('bad value: ' + JSON.stringify(g));\nawait ssm.send(new DeleteParameterCommand({ Name: name }));\nconsole.log('serverless node ssm sdk passed');"
+      ]
+    }
+  ]
+}

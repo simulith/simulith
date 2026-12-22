@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "repos": [
+    {
+      "id": "boto3-sqs",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "sqs",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": ["python", "-m", "unittest", "tests.integration.test_sqs.TestSQSResource.test_sqs"]
+    },
+    {
+      "id": "pynamodb-connection",
+      "url": "https://github.com/pynamodb/PynamoDB.git",
+      "sha": "7b60000164696fa2c668bdd74e3344fa2e9a6970",
+      "service": "dynamodb",
+      "setup": ["python", "-m", "pip", "install", "-e", ".", "pytest"],
+      "test": ["python", "-m", "pytest", "tests/integration/base_integration_test.py::test_connection_integration", "-q", "--tb=line"],
+      "env": {
+        "PYNAMODB_INTEGRATION_TEST_DDB_URL": "${SIMULITH_ENDPOINT}"
+      }
+    },
+    {
+      "id": "s3transfer-upload",
+      "url": "https://github.com/boto/s3transfer.git",
+      "sha": "0323658c863654911d385899d4b907ae003d80ff",
+      "service": "s3",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": ["python", "-m", "unittest", "tests.integration.test_upload.TestUpload.test_upload_below_threshold"]
+    }
+  ]
+}

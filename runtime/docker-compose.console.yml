@@ -1,0 +1,20 @@
+# Simulith runtime + Console
+#
+# Usage (from runtime/):
+#   docker compose -f docker-compose.yml -f docker-compose.console.yml up --build
+#
+# Console UI: http://localhost:9080  (host port; avoids common :8080 conflicts)
+# Override: SIMULITH_CONSOLE_PORT=8080 docker compose ... (see console.md)
+# Runtime AWS endpoint (direct): http://localhost:4566
+
+services:
+  console:
+    build:
+      context: ../console
+      dockerfile: Dockerfile
+    ports:
+      - "${SIMULITH_CONSOLE_PORT:-9080}:8080"
+    depends_on:
+      simulith:
+        condition: service_healthy
+    restart: unless-stopped

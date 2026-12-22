@@ -1,0 +1,45 @@
+# Simulith workshop demo — runtime + Console, single host entry port
+#
+# Usage (from runtime/):
+#   docker compose -f docker-compose.all-in-one.yml up --build
+#
+# Console (single entry URL): http://localhost:9080
+# Override host port: SIMULITH_DEMO_PORT=9090 docker compose -f docker-compose.all-in-one.yml up --build
+#
+# Runtime is NOT published on :4566 by default — Console nginx proxies /runtime and /_simulith.
+# Optional direct :4566 for CLI/scripts: add -f docker-compose.all-in-one.runtime-port.yml
+#
+# Keep simulith/console service blocks in sync with docker-compose.yml + docker-compose.console.yml.
+
+services:
+  simulith:
+    build: .
+    # Same tag as docker-compose.yml: identical context and Dockerfile, so
+    # switching between the two modes must not trigger a rebuild.
+    image: simulith-runtime:local
+    environment:
+      SIMULITH_HOST: "0.0.0.0"
+      SIMULITH_PORT: "4566"
+    restart: unless-stopped
+    volumes:
+      - simulith-data:/app/.simulith
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4566/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+  console:
+    build:
+      context: ../console
+      dockerfile: Dockerfile
+    ports:
+      - "${SIMULITH_DEMO_PORT:-9080}:8080"
+    depends_on:
+      simulith:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  simulith-data:

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "ebs",
+  "description": "Five pinned harnesses exercising Amazon EBS (EC2 volume APIs) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-ebs-volume-crud",
+      "name": "boto3 CreateVolume / DescribeVolumes / DeleteVolume",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ebs",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3\nec2 = boto3.client('ec2')\nvol = ec2.create_volume(Size=8, AvailabilityZone='us-east-1a')['VolumeId']\ndesc = ec2.describe_volumes(VolumeIds=[vol])['Volumes'][0]\nassert desc['VolumeId'] == vol and desc['State'] == 'available', desc\nec2.delete_volume(VolumeId=vol)\nprint('boto3 ebs volume crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-ebs-gp3",
+      "name": "boto3 CreateVolume gp3 type",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ebs",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3\nec2 = boto3.client('ec2')\nvol = ec2.create_volume(Size=10, AvailabilityZone='us-east-1a', VolumeType='gp3')['VolumeId']\nt = ec2.describe_volumes(VolumeIds=[vol])['Volumes'][0]['VolumeType']\nassert t == 'gp3', t\nec2.delete_volume(VolumeId=vol)\nprint('boto3 ebs gp3 passed')"
+      ]
+    },
+    {
+      "id": "boto3-ebs-attach",
+      "name": "boto3 AttachVolume / DetachVolume lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ebs",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\noct = int(uuid.uuid4().hex[:2], 16) % 200\ncidr = f'10.{oct}.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nsub = ec2.create_subnet(VpcId=vpc, CidrBlock=f'10.{oct}.1.0/24', AvailabilityZone='us-east-1a')['Subnet']['SubnetId']\ninst = ec2.run_instances(ImageId='ami-0abcdef0123456789', InstanceType='t3.micro', MinCount=1, MaxCount=1, SubnetId=sub)['Instances'][0]['InstanceId']\nvol = ec2.create_volume(Size=8, AvailabilityZone='us-east-1a')['VolumeId']\nec2.attach_volume(VolumeId=vol, InstanceId=inst, Device='/dev/xvdb')\nst = ec2.describe_volumes(VolumeIds=[vol])['Volumes'][0]['State']\nassert st == 'in-use', st\nec2.detach_volume(VolumeId=vol, InstanceId=inst)\nec2.delete_volume(VolumeId=vol)\nec2.terminate_instances(InstanceIds=[inst])\nec2.delete_subnet(SubnetId=sub)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 ebs attach passed')"
+      ]
+    },
+    {
+      "id": "boto3-ebs-describe-filter",
+      "name": "boto3 DescribeVolumes filter",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ebs",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3\nec2 = boto3.client('ec2')\nvol = ec2.create_volume(Size=8, AvailabilityZone='us-east-1a')['VolumeId']\nfound = any(v['VolumeId'] == vol for v in ec2.describe_volumes(Filters=[{'Name': 'volume-id', 'Values': [vol]}])['Volumes'])\nassert found, vol\nec2.delete_volume(VolumeId=vol)\nprint('boto3 ebs describe filter passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-ebs-sdk",
+      "name": "Serverless aws-node + SDK v3 EBS volumes",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "ebs",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-ec2@3.758.0"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { EC2Client, CreateVolumeCommand, DescribeVolumesCommand, DeleteVolumeCommand } from '@aws-sdk/client-ec2';\nconst ec2 = new EC2Client({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst vol = (await ec2.send(new CreateVolumeCommand({ Size: 8, AvailabilityZone: 'us-east-1a', VolumeType: 'gp3' }))).VolumeId;\nif (!vol) throw new Error('missing volume');\nconst listed = (await ec2.send(new DescribeVolumesCommand({ VolumeIds: [vol] }))).Volumes ?? [];\nif (listed[0]?.VolumeId !== vol) throw new Error('bad describe');\nawait ec2.send(new DeleteVolumeCommand({ VolumeId: vol }));\nconsole.log('serverless node ebs sdk passed');"
+      ]
+    }
+  ]
+}

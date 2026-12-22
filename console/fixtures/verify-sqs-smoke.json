@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "service": "sqs",
+  "mode": "smoke",
+  "timestamp": "2026-06-09T12:00:05Z",
+  "region": "us-east-1",
+  "simulithEndpoint": "http://127.0.0.1:4566",
+  "summary": {
+    "total": 4,
+    "passed": 4,
+    "failed": 0
+  },
+  "scenarios": [
+    { "name": "create-queue", "passed": true },
+    { "name": "send-receive-delete", "passed": true },
+    { "name": "get-queue-url", "passed": true },
+    { "name": "delete-queue", "passed": true }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "schemas",
+  "description": "Five pinned harnesses exercising Amazon EventBridge Schemas against Simulith",
+  "repos": [
+    {
+      "id": "boto3-sch-registry",
+      "name": "boto3 CreateRegistry / DescribeRegistry / DeleteRegistry",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "schemas",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nsch = boto3.client('schemas')\nreg = 'per-reg-' + uuid.uuid4().hex[:8]\nsch.create_registry(RegistryName=reg)\ndesc = sch.describe_registry(RegistryName=reg)\nassert desc['RegistryName'] == reg, desc\nregs = {r['RegistryName'] for r in sch.list_registries()['Registries']}\nassert reg in regs, regs\nsch.delete_registry(RegistryName=reg)\nprint('boto3 sch registry passed')"
+      ]
+    },
+    {
+      "id": "boto3-sch-schema-crud",
+      "name": "boto3 CreateSchema / DescribeSchema / DeleteSchema",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "schemas",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, json, boto3\nsch = boto3.client('schemas')\nreg = 'per-sch-' + uuid.uuid4().hex[:8]\nname = 'ProbeSchema'\nsch.create_registry(RegistryName=reg)\ncontent = json.dumps({'type': 'object', 'properties': {'id': {'type': 'string'}}})\nsch.create_schema(RegistryName=reg, SchemaName=name, Type='JSONSchemaDraft4', Content=content)\ndesc = sch.describe_schema(RegistryName=reg, SchemaName=name)\nassert desc['SchemaName'] == name and desc['Type'] == 'JSONSchemaDraft4', desc\nsch.delete_schema(RegistryName=reg, SchemaName=name)\nsch.delete_registry(RegistryName=reg)\nprint('boto3 sch schema crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-sch-list",
+      "name": "boto3 ListSchemas membership",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "schemas",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, json, boto3\nsch = boto3.client('schemas')\nreg = 'per-list-' + uuid.uuid4().hex[:8]\nname = 'ListProbe'\nsch.create_registry(RegistryName=reg)\ncontent = json.dumps({'type': 'object'})\nsch.create_schema(RegistryName=reg, SchemaName=name, Type='JSONSchemaDraft4', Content=content)\nnames = {s['SchemaName'] for s in sch.list_schemas(RegistryName=reg)['Schemas']}\nassert name in names, names\nsch.delete_schema(RegistryName=reg, SchemaName=name)\nsch.delete_registry(RegistryName=reg)\nprint('boto3 sch list passed')"
+      ]
+    },
+    {
+      "id": "boto3-sch-discoverer",
+      "name": "boto3 CreateDiscoverer lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "schemas",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3\nsch = boto3.client('schemas')\narn = 'arn:aws:events:us-east-1:000000000000:event-bus/default'\ncreated = sch.create_discoverer(SourceArn=arn, Description='per svc probe')\ndid = created['DiscovererId']\nassert sch.describe_discoverer(DiscovererId=did)['DiscovererId'] == did\ndiscs = sch.list_discoverers()\nassert any(d.get('DiscovererId') == did for d in discs.get('Discoverers', [])), discs\nsch.delete_discoverer(DiscovererId=did)\nprint('boto3 sch discoverer passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-sch-sdk",
+      "name": "Serverless aws-node + SDK v3 Schemas",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "schemas",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-schemas@3.758.0"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { SchemasClient, CreateRegistryCommand, CreateSchemaCommand, DescribeSchemaCommand, DeleteSchemaCommand, DeleteRegistryCommand } from '@aws-sdk/client-schemas';\nconst sch = new SchemasClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst reg = `per-sls-${randomUUID().slice(0, 8)}`;\nconst name = 'SlsProbe';\nconst content = JSON.stringify({ type: 'object', properties: { ok: { type: 'boolean' } } });\nawait sch.send(new CreateRegistryCommand({ RegistryName: reg }));\nawait sch.send(new CreateSchemaCommand({ RegistryName: reg, SchemaName: name, Type: 'JSONSchemaDraft4', Content: content }));\nconst desc = await sch.send(new DescribeSchemaCommand({ RegistryName: reg, SchemaName: name }));\nif (desc.SchemaName !== name) throw new Error('bad describe');\nawait sch.send(new DeleteSchemaCommand({ RegistryName: reg, SchemaName: name }));\nawait sch.send(new DeleteRegistryCommand({ RegistryName: reg }));\nconsole.log('serverless node schemas sdk passed');"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "cloudfront",
+  "description": "Five pinned harnesses exercising Amazon CloudFront against Simulith",
+  "repos": [
+    {
+      "id": "boto3-cf-oac",
+      "name": "boto3 Origin Access Control lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudfront",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ncf = boto3.client('cloudfront')\nname = 'per-oac-' + uuid.uuid4().hex[:8]\noac = cf.create_origin_access_control(OriginAccessControlConfig={'Name': name, 'Description': 'per svc', 'OriginAccessControlOriginType': 's3', 'SigningBehavior': 'always', 'SigningProtocol': 'sigv4'})['OriginAccessControl']\noid = oac['Id']\nassert cf.get_origin_access_control(Id=oid)['OriginAccessControl']['Id'] == oid\ncf.delete_origin_access_control(Id=oid)\nprint('boto3 cf oac passed')"
+      ]
+    },
+    {
+      "id": "boto3-cf-cache-policy",
+      "name": "boto3 ListCachePolicies / GetCachePolicy",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudfront",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3\nmanaged_id = '658327ea-f89d-4fab-a63d-7e88639e58f6'\ncf = boto3.client('cloudfront')\nlisted = cf.list_cache_policies(Type='managed')['CachePolicyList']\nassert listed.get('Items'), listed\nassert cf.get_cache_policy(Id=managed_id)['CachePolicy']['Id'] == managed_id\nprint('boto3 cf cache policy passed')"
+      ]
+    },
+    {
+      "id": "boto3-cf-distribution",
+      "name": "boto3 distribution create / get / delete",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudfront",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ncf = boto3.client('cloudfront')\noac_id = cf.create_origin_access_control(OriginAccessControlConfig={'Name': 'per-dist-' + uuid.uuid4().hex[:8], 'Description': 'x', 'OriginAccessControlOriginType': 's3', 'SigningBehavior': 'always', 'SigningProtocol': 'sigv4'})['OriginAccessControl']['Id']\norigin_id = 's3-origin'\ncfg = {'CallerReference': uuid.uuid4().hex, 'Comment': 'per', 'Enabled': True, 'DefaultRootObject': 'index.html', 'Origins': {'Quantity': 1, 'Items': [{'Id': origin_id, 'DomainName': 'per-bucket.s3.amazonaws.com', 'OriginAccessControlId': oac_id}]}, 'DefaultCacheBehavior': {'TargetOriginId': origin_id, 'ViewerProtocolPolicy': 'redirect-to-https', 'AllowedMethods': {'Quantity': 3, 'Items': ['GET', 'HEAD', 'OPTIONS'], 'CachedMethods': {'Quantity': 2, 'Items': ['GET', 'HEAD']}}, 'Compress': True, 'ForwardedValues': {'QueryString': False, 'Cookies': {'Forward': 'none'}}, 'MinTTL': 0}, 'ViewerCertificate': {'CloudFrontDefaultCertificate': True}}\ncreated = cf.create_distribution(DistributionConfig=cfg)\ndid = created['Distribution']['Id']\ngot = cf.get_distribution(Id=did)\netag = got['ETag']\nassert got['Distribution']['Id'] == did\ncfg2 = got['Distribution']['DistributionConfig']\ncfg2['Enabled'] = False\nupd = cf.update_distribution(Id=did, IfMatch=etag, DistributionConfig=cfg2)\netag2 = cf.get_distribution(Id=did)['ETag']\ncf.delete_distribution(Id=did, IfMatch=etag2)\ncf.delete_origin_access_control(Id=oac_id)\nprint('boto3 cf distribution passed')"
+      ]
+    },
+    {
+      "id": "boto3-cf-list-dist",
+      "name": "boto3 ListDistributions membership",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudfront",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\ncf = boto3.client('cloudfront')\noac_id = cf.create_origin_access_control(OriginAccessControlConfig={'Name': 'per-list-' + uuid.uuid4().hex[:8], 'Description': 'x', 'OriginAccessControlOriginType': 's3', 'SigningBehavior': 'always', 'SigningProtocol': 'sigv4'})['OriginAccessControl']['Id']\norigin_id = 'o1'\ncfg = {'CallerReference': uuid.uuid4().hex, 'Comment': 'list', 'Enabled': True, 'Origins': {'Quantity': 1, 'Items': [{'Id': origin_id, 'DomainName': 'b.s3.amazonaws.com', 'OriginAccessControlId': oac_id}]}, 'DefaultCacheBehavior': {'TargetOriginId': origin_id, 'ViewerProtocolPolicy': 'allow-all', 'AllowedMethods': {'Quantity': 2, 'Items': ['GET', 'HEAD'], 'CachedMethods': {'Quantity': 2, 'Items': ['GET', 'HEAD']}}, 'ForwardedValues': {'QueryString': False, 'Cookies': {'Forward': 'none'}}, 'MinTTL': 0}, 'ViewerCertificate': {'CloudFrontDefaultCertificate': True}}\ncreated = cf.create_distribution(DistributionConfig=cfg)\ndid = created['Distribution']['Id']\nfound = any(d['Id'] == did for d in cf.list_distributions().get('DistributionList', {}).get('Items', []) or [])\nassert found, did\ngot = cf.get_distribution(Id=did)\ncfg2 = got['Distribution']['DistributionConfig']\ncfg2['Enabled'] = False\ncf.update_distribution(Id=did, IfMatch=got['ETag'], DistributionConfig=cfg2)\netag2 = cf.get_distribution(Id=did)['ETag']\ncf.delete_distribution(Id=did, IfMatch=etag2)\ncf.delete_origin_access_control(Id=oac_id)\nprint('boto3 cf list dist passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-cf-sdk",
+      "name": "Serverless aws-node + SDK v3 CloudFront OAC",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "cloudfront",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-cloudfront"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { CloudFrontClient, CreateOriginAccessControlCommand, GetOriginAccessControlCommand, DeleteOriginAccessControlCommand } from '@aws-sdk/client-cloudfront';\nconst cf = new CloudFrontClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst name = `sls-cf-${randomUUID().slice(0, 8)}`;\nconst created = await cf.send(new CreateOriginAccessControlCommand({ OriginAccessControlConfig: { Name: name, Description: 'sls v3', OriginAccessControlOriginType: 's3', SigningBehavior: 'always', SigningProtocol: 'sigv4' } }));\nconst id = created.OriginAccessControl?.Id;\nif (!id) throw new Error('missing oac id');\nconst got = await cf.send(new GetOriginAccessControlCommand({ Id: id }));\nif (got.OriginAccessControl?.Id !== id) throw new Error('bad get');\nawait cf.send(new DeleteOriginAccessControlCommand({ Id: id }));\nconsole.log('serverless node cloudfront sdk passed');"
+      ]
+    }
+  ]
+}

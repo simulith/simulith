@@ -1,0 +1,20 @@
+version: 2
+
+# Actions are pinned to commit SHAs, which is only safe if something moves the
+# pins. That is this file. npm and Go module updates are left out on purpose:
+# one maintainer cannot review that volume of pull requests.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: ci
+    labels:
+      - ci
+      - dependencies
+    open-pull-requests-limit: 3

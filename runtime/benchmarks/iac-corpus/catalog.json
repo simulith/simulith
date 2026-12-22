@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "terraform-aws-sqs",
+      "service": "sqs",
+      "url": "https://github.com/terraform-aws-modules/terraform-aws-sqs.git",
+      "sha": "debb3cbca57ace668e0b79d9708c7308bc591d44",
+      "module_hcl": "name = \"simulith-iac-corpus-sqs\"\nsqs_managed_sse_enabled = false\n"
+    },
+    {
+      "id": "terraform-aws-dynamodb-table",
+      "service": "dynamodb",
+      "url": "https://github.com/terraform-aws-modules/terraform-aws-dynamodb-table.git",
+      "sha": "e5ff846f3a2d6a1672c7c987f1a58ebf7a3e7d33",
+      "module_hcl": "name = \"simulith-iac-corpus-ddb\"\nhash_key = \"id\"\nattributes = [{\n  name = \"id\"\n  type = \"S\"\n}]\n"
+    },
+    {
+      "id": "terraform-aws-s3-bucket",
+      "service": "s3",
+      "url": "https://github.com/terraform-aws-modules/terraform-aws-s3-bucket.git",
+      "sha": "428d56adbfaceeee1b1350df87a010d95fd39f3f",
+      "module_hcl": "bucket = \"simulith-iac-corpus-s3\"\nforce_destroy = true\nattach_public_policy = false\nblock_public_acls = false\nblock_public_policy = false\nignore_public_acls = false\nrestrict_public_buckets = false\n"
+    },
+    {
+      "id": "terraform-aws-ssm-parameter",
+      "service": "ssm",
+      "url": "https://github.com/terraform-aws-modules/terraform-aws-ssm-parameter.git",
+      "sha": "28784d318fcb1d5b632e38a4c1f567dd138fcd83",
+      "module_hcl": "name = \"/simulith/iac-corpus/demo\"\nvalue = \"corpus\"\n"
+    },
+    {
+      "id": "terraform-aws-sns",
+      "service": "sns",
+      "url": "https://github.com/terraform-aws-modules/terraform-aws-sns.git",
+      "sha": "a75132bffa14d53088e14bae792013be533fac11",
+      "module_hcl": "name = \"simulith-iac-corpus-sns\"\ncreate_topic_policy = false\n"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "cloudformation",
+  "description": "Five pinned harnesses exercising AWS CloudFormation against Simulith",
+  "repos": [
+    {
+      "id": "boto3-cfn-stack",
+      "name": "boto3 CreateStack / DescribeStacks / DeleteStack",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudformation",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, json, boto3\ncfn = boto3.client('cloudformation')\nstack = 'per-cfn-' + uuid.uuid4().hex[:8]\nlg = '/per/' + uuid.uuid4().hex[:8]\ntpl = json.dumps({'AWSTemplateFormatVersion': '2010-09-09', 'Resources': {'Lg': {'Type': 'AWS::Logs::LogGroup', 'Properties': {'LogGroupName': lg, 'RetentionInDays': 7}}}})\ncfn.create_stack(StackName=stack, TemplateBody=tpl)\nout = cfn.describe_stacks(StackName=stack)['Stacks'][0]\nassert out['StackStatus'] == 'CREATE_COMPLETE', out\nassert out['StackName'] == stack\ncfn.delete_stack(StackName=stack)\nprint('boto3 cfn stack passed')"
+      ]
+    },
+    {
+      "id": "boto3-cfn-events",
+      "name": "boto3 DescribeStackEvents",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudformation",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, json, boto3\ncfn = boto3.client('cloudformation')\nstack = 'per-ev-' + uuid.uuid4().hex[:8]\nlg = '/per/ev/' + uuid.uuid4().hex[:8]\ntpl = json.dumps({'AWSTemplateFormatVersion': '2010-09-09', 'Resources': {'Lg': {'Type': 'AWS::Logs::LogGroup', 'Properties': {'LogGroupName': lg}}}})\ncfn.create_stack(StackName=stack, TemplateBody=tpl)\nevts = cfn.describe_stack_events(StackName=stack)['StackEvents']\nassert any(e.get('ResourceType') == 'AWS::CloudFormation::Stack' for e in evts), evts[:3]\nassert any(e.get('LogicalResourceId') == 'Lg' for e in evts), evts\ncfn.delete_stack(StackName=stack)\nprint('boto3 cfn events passed')"
+      ]
+    },
+    {
+      "id": "boto3-cfn-resources",
+      "name": "boto3 DescribeStackResources / ListStackResources / GetTemplate",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudformation",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, json, boto3\ncfn = boto3.client('cloudformation')\nstack = 'per-res-' + uuid.uuid4().hex[:8]\nlg = '/per/res/' + uuid.uuid4().hex[:8]\ntpl = json.dumps({'AWSTemplateFormatVersion': '2010-09-09', 'Resources': {'Lg': {'Type': 'AWS::Logs::LogGroup', 'Properties': {'LogGroupName': lg}}}})\ncfn.create_stack(StackName=stack, TemplateBody=tpl)\nres = cfn.describe_stack_resources(StackName=stack)['StackResources']\nassert any(r['LogicalResourceId'] == 'Lg' and r['ResourceType'] == 'AWS::Logs::LogGroup' for r in res), res\nlisted = cfn.list_stack_resources(StackName=stack)['StackResourceSummaries']\nassert any(r['LogicalResourceId'] == 'Lg' for r in listed), listed\nbody = cfn.get_template(StackName=stack)['TemplateBody']\nif isinstance(body, str):\n    assert 'AWS::Logs::LogGroup' in body\nelse:\n    assert body['Resources']['Lg']['Type'] == 'AWS::Logs::LogGroup'\ncfn.delete_stack(StackName=stack)\nprint('boto3 cfn resources passed')"
+      ]
+    },
+    {
+      "id": "boto3-cfn-validate",
+      "name": "boto3 ValidateTemplate capabilities",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudformation",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, json, boto3\ncfn = boto3.client('cloudformation')\nrole = 'per-val-' + uuid.uuid4().hex[:8]\ntpl = json.dumps({'AWSTemplateFormatVersion': '2010-09-09', 'Description': 'per validate', 'Parameters': {'Stage': {'Type': 'String', 'Default': 'dev'}}, 'Resources': {'HelloRole': {'Type': 'AWS::IAM::Role', 'Properties': {'RoleName': role, 'AssumeRolePolicyDocument': {'Version': '2012-10-17', 'Statement': []}}}}})\nout = cfn.validate_template(TemplateBody=tpl)\ncaps = out.get('Capabilities', [])\nassert 'CAPABILITY_NAMED_IAM' in caps, caps\nassert out.get('Description') == 'per validate', out\nprint('boto3 cfn validate passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-cfn-sdk",
+      "name": "Serverless aws-node + SDK v3 CloudFormation",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "cloudformation",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-cloudformation"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { CloudFormationClient, CreateStackCommand, DescribeStacksCommand, DescribeStackResourcesCommand, DeleteStackCommand } from '@aws-sdk/client-cloudformation';\nconst cfn = new CloudFormationClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst stack = `sls-cfn-${randomUUID().slice(0, 8)}`;\nconst lg = `/sls/${randomUUID().slice(0, 8)}`;\nconst tpl = JSON.stringify({ AWSTemplateFormatVersion: '2010-09-09', Resources: { Lg: { Type: 'AWS::Logs::LogGroup', Properties: { LogGroupName: lg } } } });\nawait cfn.send(new CreateStackCommand({ StackName: stack, TemplateBody: tpl }));\nconst stacks = (await cfn.send(new DescribeStacksCommand({ StackName: stack }))).Stacks ?? [];\nif (stacks[0]?.StackStatus !== 'CREATE_COMPLETE') throw new Error('bad status');\nconst resources = (await cfn.send(new DescribeStackResourcesCommand({ StackName: stack }))).StackResources ?? [];\nif (!resources.some((r) => r.LogicalResourceId === 'Lg')) throw new Error('missing Lg');\nawait cfn.send(new DeleteStackCommand({ StackName: stack }));\nconsole.log('serverless node cfn sdk passed');"
+      ]
+    }
+  ]
+}

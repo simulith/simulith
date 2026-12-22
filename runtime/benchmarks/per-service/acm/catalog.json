@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "acm",
+  "description": "Five pinned harnesses exercising AWS Certificate Manager against Simulith",
+  "repos": [
+    {
+      "id": "boto3-acm-request-describe",
+      "name": "boto3 RequestCertificate / DescribeCertificate / DeleteCertificate",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "acm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nacm = boto3.client('acm')\ndomain = 'per-' + uuid.uuid4().hex[:8] + '.example.com'\narn = acm.request_certificate(DomainName=domain, ValidationMethod='DNS')['CertificateArn']\ndesc = acm.describe_certificate(CertificateArn=arn)['Certificate']\nassert desc['DomainName'] == domain, desc\nassert desc['Status'] == 'ISSUED', desc\nacm.delete_certificate(CertificateArn=arn)\nprint('boto3 acm request describe passed')"
+      ]
+    },
+    {
+      "id": "boto3-acm-list",
+      "name": "boto3 ListCertificates membership",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "acm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nacm = boto3.client('acm')\ndomain = 'per-list-' + uuid.uuid4().hex[:8] + '.example.com'\narn = acm.request_certificate(DomainName=domain, ValidationMethod='DNS')['CertificateArn']\nfound = any(c.get('DomainName') == domain for c in acm.list_certificates(CertificateStatuses=['ISSUED'])['CertificateSummaryList'])\nassert found, 'not in list'\nacm.delete_certificate(CertificateArn=arn)\nprint('boto3 acm list passed')"
+      ]
+    },
+    {
+      "id": "boto3-acm-san",
+      "name": "boto3 RequestCertificate with SAN",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "acm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nacm = boto3.client('acm')\ndomain = 'per-san-' + uuid.uuid4().hex[:8] + '.example.com'\nsan = 'alt.' + domain\narn = acm.request_certificate(DomainName=domain, SubjectAlternativeNames=[san], ValidationMethod='DNS')['CertificateArn']\nsans = set(acm.describe_certificate(CertificateArn=arn)['Certificate'].get('SubjectAlternativeNames', []))\nassert san in sans, sans\nacm.delete_certificate(CertificateArn=arn)\nprint('boto3 acm san passed')"
+      ]
+    },
+    {
+      "id": "boto3-acm-idempotency",
+      "name": "boto3 RequestCertificate idempotency token",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "acm",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nacm = boto3.client('acm')\ndomain = 'per-idem-' + uuid.uuid4().hex[:8] + '.example.com'\ntoken = uuid.uuid4().hex\narn1 = acm.request_certificate(DomainName=domain, ValidationMethod='DNS', IdempotencyToken=token)['CertificateArn']\narn2 = acm.request_certificate(DomainName=domain, ValidationMethod='DNS', IdempotencyToken=token)['CertificateArn']\nassert arn1 == arn2, (arn1, arn2)\nacm.delete_certificate(CertificateArn=arn1)\nprint('boto3 acm idempotency passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-acm-sdk",
+      "name": "Serverless aws-node + SDK v3 ACM",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "acm",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-acm"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { ACMClient, RequestCertificateCommand, DescribeCertificateCommand, ListTagsForCertificateCommand, DeleteCertificateCommand } from '@aws-sdk/client-acm';\nconst acm = new ACMClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst domain = `sls-acm-${randomUUID().slice(0, 8)}.example.com`;\nconst arn = (await acm.send(new RequestCertificateCommand({ DomainName: domain, ValidationMethod: 'DNS' }))).CertificateArn;\nif (!arn) throw new Error('missing arn');\nconst desc = await acm.send(new DescribeCertificateCommand({ CertificateArn: arn }));\nif (desc.Certificate?.DomainName !== domain) throw new Error('bad domain');\nawait acm.send(new ListTagsForCertificateCommand({ CertificateArn: arn }));\nawait acm.send(new DeleteCertificateCommand({ CertificateArn: arn }));\nconsole.log('serverless node acm sdk passed');"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "route53",
+  "description": "Five pinned harnesses exercising Amazon Route 53 against Simulith",
+  "repos": [
+    {
+      "id": "boto3-r53-zone-crud",
+      "name": "boto3 CreateHostedZone / ListHostedZones / DeleteHostedZone",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "route53",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nr53 = boto3.client('route53')\nname = 'per-' + uuid.uuid4().hex[:8] + '.example.'\nref = uuid.uuid4().hex\nzid = r53.create_hosted_zone(Name=name, CallerReference=ref)['HostedZone']['Id']\nnames = {z['Name'] for z in r53.list_hosted_zones()['HostedZones']}\nassert name in names, names\nr53.delete_hosted_zone(Id=zid)\nprint('boto3 r53 zone crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-r53-get-zone",
+      "name": "boto3 GetHostedZone",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "route53",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nr53 = boto3.client('route53')\nname = 'per-get-' + uuid.uuid4().hex[:8] + '.example.'\nzid = r53.create_hosted_zone(Name=name, CallerReference=uuid.uuid4().hex)['HostedZone']['Id']\ngot = r53.get_hosted_zone(Id=zid)['HostedZone']\nassert got['Name'] == name, got\nr53.delete_hosted_zone(Id=zid)\nprint('boto3 r53 get zone passed')"
+      ]
+    },
+    {
+      "id": "boto3-r53-a-record",
+      "name": "boto3 ChangeResourceRecordSets A + ListResourceRecordSets",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "route53",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nr53 = boto3.client('route53')\nname = 'per-a-' + uuid.uuid4().hex[:8] + '.example.'\nzid = r53.create_hosted_zone(Name=name, CallerReference=uuid.uuid4().hex)['HostedZone']['Id']\nrr = 'www.' + name\nbatch = {'Changes': [{'Action': 'CREATE', 'ResourceRecordSet': {'Name': rr, 'Type': 'A', 'TTL': 300, 'ResourceRecords': [{'Value': '203.0.113.10'}]}}]}\nr53.change_resource_record_sets(HostedZoneId=zid, ChangeBatch=batch)\nsets = r53.list_resource_record_sets(HostedZoneId=zid)['ResourceRecordSets']\nassert any(s['Type'] == 'A' and s['Name'] == rr for s in sets), sets\nbatch['Changes'][0]['Action'] = 'DELETE'\nr53.change_resource_record_sets(HostedZoneId=zid, ChangeBatch=batch)\nr53.delete_hosted_zone(Id=zid)\nprint('boto3 r53 a record passed')"
+      ]
+    },
+    {
+      "id": "boto3-r53-get-change",
+      "name": "boto3 GetChange",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "route53",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nr53 = boto3.client('route53')\nname = 'per-chg-' + uuid.uuid4().hex[:8] + '.example.'\nzid = r53.create_hosted_zone(Name=name, CallerReference=uuid.uuid4().hex)['HostedZone']['Id']\nrr = 'app.' + name\nbatch = {'Changes': [{'Action': 'CREATE', 'ResourceRecordSet': {'Name': rr, 'Type': 'A', 'TTL': 60, 'ResourceRecords': [{'Value': '198.51.100.10'}]}}]}\nchg = r53.change_resource_record_sets(HostedZoneId=zid, ChangeBatch=batch)\ncid = chg['ChangeInfo']['Id']\ninfo = r53.get_change(Id=cid)['ChangeInfo']\nassert info['Id'] == cid, info\nbatch['Changes'][0]['Action'] = 'DELETE'\nr53.change_resource_record_sets(HostedZoneId=zid, ChangeBatch=batch)\nr53.delete_hosted_zone(Id=zid)\nprint('boto3 r53 get change passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-r53-sdk",
+      "name": "Serverless aws-node + SDK v3 Route 53",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "route53",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-route-53"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { Route53Client, CreateHostedZoneCommand, ChangeResourceRecordSetsCommand, ListResourceRecordSetsCommand, DeleteHostedZoneCommand } from '@aws-sdk/client-route-53';\nconst r53 = new Route53Client({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst zone = `sls-${randomUUID().slice(0, 8)}.example.`;\nconst zid = (await r53.send(new CreateHostedZoneCommand({ Name: zone, CallerReference: randomUUID() }))).HostedZone?.Id;\nif (!zid) throw new Error('missing zone id');\nconst rr = `cdn.${zone}`;\nawait r53.send(new ChangeResourceRecordSetsCommand({ HostedZoneId: zid, ChangeBatch: { Changes: [{ Action: 'CREATE', ResourceRecordSet: { Name: rr, Type: 'CNAME', TTL: 300, ResourceRecords: [{ Value: 'target.example.com' }] } }] } }));\nconst listed = await r53.send(new ListResourceRecordSetsCommand({ HostedZoneId: zid }));\nif (!listed.ResourceRecordSets?.some((s) => s.Type === 'CNAME' && s.Name === rr)) throw new Error('missing cname');\nawait r53.send(new ChangeResourceRecordSetsCommand({ HostedZoneId: zid, ChangeBatch: { Changes: [{ Action: 'DELETE', ResourceRecordSet: { Name: rr, Type: 'CNAME', TTL: 300, ResourceRecords: [{ Value: 'target.example.com' }] } }] } }));\nawait r53.send(new DeleteHostedZoneCommand({ Id: zid }));\nconsole.log('serverless node route53 sdk passed');"
+      ]
+    }
+  ]
+}

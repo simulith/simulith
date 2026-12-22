@@ -1,0 +1,55 @@
+version: 2
+
+project_name: simulith
+
+builds:
+  - id: simulith
+    main: ./cmd/simulith
+    binary: simulith
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/simulith/simulith/runtime/cli.version={{ .Version }}
+      - -X github.com/simulith/simulith/runtime/cli.commit={{ .Commit }}
+      - -X github.com/simulith/simulith/runtime/cli.date={{ .Date }}
+
+archives:
+  - id: simulith
+    ids:
+      - simulith
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+      - "^ci:"
+
+# Docker images are built and pushed (multi-arch) by the gated publish job in
+# .github/workflows/release.yml. GoReleaser handles binaries, archives,
+# checksums and the GitHub Release upload (default behavior on tag).
+dockers: []

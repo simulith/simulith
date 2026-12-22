@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "ec2",
+  "description": "Five pinned harnesses exercising Amazon EC2 (VPC networking) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-ec2-vpc",
+      "name": "boto3 CreateVpc / DescribeVpcs / DeleteVpc",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ec2",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\ncidr = '10.' + str(int(uuid.uuid4().hex[:2], 16) % 200) + '.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nfound = any(v['VpcId'] == vpc for v in ec2.describe_vpcs(VpcIds=[vpc])['Vpcs'])\nassert found, vpc\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 ec2 vpc passed')"
+      ]
+    },
+    {
+      "id": "boto3-ec2-subnet",
+      "name": "boto3 CreateSubnet / DescribeSubnets",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ec2",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\ncidr = '10.' + str(50 + int(uuid.uuid4().hex[:2], 16) % 50) + '.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nparts = cidr.split('.')\nsub_cidr = parts[0] + '.' + parts[1] + '.1.0/24'\nsub = ec2.create_subnet(VpcId=vpc, CidrBlock=sub_cidr, AvailabilityZone='us-east-1a')['Subnet']['SubnetId']\nsubs = ec2.describe_subnets(Filters=[{'Name': 'vpc-id', 'Values': [vpc]}])['Subnets']\nassert any(s['SubnetId'] == sub for s in subs), subs\nec2.delete_subnet(SubnetId=sub)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 ec2 subnet passed')"
+      ]
+    },
+    {
+      "id": "boto3-ec2-sg",
+      "name": "boto3 security group ingress",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ec2",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\ncidr = '10.' + str(150 + int(uuid.uuid4().hex[:2], 16) % 50) + '.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nname = 'per-sg-' + uuid.uuid4().hex[:8]\nsg = ec2.create_security_group(GroupName=name, Description='per svc', VpcId=vpc)['GroupId']\nec2.authorize_security_group_ingress(GroupId=sg, IpPermissions=[{'IpProtocol': 'tcp', 'FromPort': 443, 'ToPort': 443, 'IpRanges': [{'CidrIp': cidr}]}])\ngrps = ec2.describe_security_groups(GroupIds=[sg])['SecurityGroups']\nassert grps[0]['GroupId'] == sg, grps\nperms = grps[0].get('IpPermissions', [])\nassert any(p.get('FromPort') == 443 for p in perms), perms\nec2.delete_security_group(GroupId=sg)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 ec2 sg passed')"
+      ]
+    },
+    {
+      "id": "boto3-ec2-igw",
+      "name": "boto3 Internet Gateway attach lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "ec2",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nec2 = boto3.client('ec2')\ncidr = '10.' + str(200 + int(uuid.uuid4().hex[:2], 16) % 54) + '.0.0/16'\nvpc = ec2.create_vpc(CidrBlock=cidr)['Vpc']['VpcId']\nigw = ec2.create_internet_gateway()['InternetGateway']['InternetGatewayId']\nec2.attach_internet_gateway(InternetGatewayId=igw, VpcId=vpc)\nigws = ec2.describe_internet_gateways(Filters=[{'Name': 'attachment.vpc-id', 'Values': [vpc]}])['InternetGateways']\nassert any(i['InternetGatewayId'] == igw for i in igws), igws\nec2.detach_internet_gateway(InternetGatewayId=igw, VpcId=vpc)\nec2.delete_internet_gateway(InternetGatewayId=igw)\nec2.delete_vpc(VpcId=vpc)\nprint('boto3 ec2 igw passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-ec2-sdk",
+      "name": "Serverless aws-node + SDK v3 EC2 VPC",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "ec2",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-ec2"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { EC2Client, CreateVpcCommand, DescribeVpcsCommand, DeleteVpcCommand } from '@aws-sdk/client-ec2';\nconst ec2 = new EC2Client({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst octet = 30 + (parseInt(randomUUID().slice(0, 2), 16) % 100);\nconst cidr = `10.${octet}.0.0/16`;\nconst vpc = (await ec2.send(new CreateVpcCommand({ CidrBlock: cidr }))).Vpc?.VpcId;\nif (!vpc) throw new Error('missing vpc');\nconst listed = (await ec2.send(new DescribeVpcsCommand({ VpcIds: [vpc] }))).Vpcs ?? [];\nif (!listed.some((v) => v.VpcId === vpc)) throw new Error('not in describe');\nawait ec2.send(new DeleteVpcCommand({ VpcId: vpc }));\nconsole.log('serverless node ec2 sdk passed');"
+      ]
+    }
+  ]
+}

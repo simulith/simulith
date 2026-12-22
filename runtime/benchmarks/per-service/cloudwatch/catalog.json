@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "cloudwatch",
+  "description": "Five pinned harnesses exercising Amazon CloudWatch Logs against Simulith",
+  "repos": [
+    {
+      "id": "boto3-cw-log-group",
+      "name": "boto3 CreateLogGroup / DescribeLogGroups / DeleteLogGroup",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nlogs = boto3.client('logs')\ng = '/per-cw-' + uuid.uuid4().hex[:8]\nlogs.create_log_group(logGroupName=g)\nnames = {x['logGroupName'] for x in logs.describe_log_groups()['logGroups']}\nassert g in names, names\nlogs.delete_log_group(logGroupName=g)\nprint('boto3 cw log group passed')"
+      ]
+    },
+    {
+      "id": "boto3-cw-log-stream",
+      "name": "boto3 CreateLogStream / DescribeLogStreams",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nlogs = boto3.client('logs')\ng = '/per-str-' + uuid.uuid4().hex[:8]\ns = 'probe-stream'\nlogs.create_log_group(logGroupName=g)\nlogs.create_log_stream(logGroupName=g, logStreamName=s)\nstreams = {x['logStreamName'] for x in logs.describe_log_streams(logGroupName=g)['logStreams']}\nassert s in streams, streams\nlogs.delete_log_group(logGroupName=g)\nprint('boto3 cw log stream passed')"
+      ]
+    },
+    {
+      "id": "boto3-cw-put-get",
+      "name": "boto3 PutLogEvents / GetLogEvents",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import time, uuid, boto3\nlogs = boto3.client('logs')\ng = '/per-put-' + uuid.uuid4().hex[:8]\ns = 's1'\nlogs.create_log_group(logGroupName=g)\nlogs.create_log_stream(logGroupName=g, logStreamName=s)\nts = int(time.time() * 1000)\nmsg = 'per-svc put-get'\nlogs.put_log_events(logGroupName=g, logStreamName=s, logEvents=[{'timestamp': ts, 'message': msg}])\nout = logs.get_log_events(logGroupName=g, logStreamName=s)['events']\nassert any(e.get('message') == msg for e in out), out\nlogs.delete_log_group(logGroupName=g)\nprint('boto3 cw put get passed')"
+      ]
+    },
+    {
+      "id": "boto3-cw-filter",
+      "name": "boto3 FilterLogEvents",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cloudwatch",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import time, uuid, boto3\nlogs = boto3.client('logs')\ng = '/per-flt-' + uuid.uuid4().hex[:8]\ns = 's1'\nlogs.create_log_group(logGroupName=g)\nlogs.create_log_stream(logGroupName=g, logStreamName=s)\nts = int(time.time() * 1000)\nneedle = 'needle-per-svc'\nlogs.put_log_events(logGroupName=g, logStreamName=s, logEvents=[{'timestamp': ts, 'message': needle}])\nfound = [e for e in logs.filter_log_events(logGroupName=g)['events'] if e.get('message') == needle]\nassert found, 'no match'\nlogs.delete_log_group(logGroupName=g)\nprint('boto3 cw filter passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-cw-logs-sdk",
+      "name": "Serverless aws-node + SDK v3 CloudWatch Logs",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "cloudwatch",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-cloudwatch-logs"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { CloudWatchLogsClient, CreateLogGroupCommand, CreateLogStreamCommand, PutLogEventsCommand, GetLogEventsCommand, DeleteLogGroupCommand } from '@aws-sdk/client-cloudwatch-logs';\nconst logs = new CloudWatchLogsClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst g = `/sls-cw-${randomUUID().slice(0, 8)}`;\nconst s = 'stream1';\nconst msg = 'sls-cw-v3';\nawait logs.send(new CreateLogGroupCommand({ logGroupName: g }));\nawait logs.send(new CreateLogStreamCommand({ logGroupName: g, logStreamName: s }));\nconst ts = Date.now();\nawait logs.send(new PutLogEventsCommand({ logGroupName: g, logStreamName: s, logEvents: [{ timestamp: ts, message: msg }] }));\nconst got = await logs.send(new GetLogEventsCommand({ logGroupName: g, logStreamName: s }));\nif (!got.events?.some((e) => e.message === msg)) throw new Error('missing event');\nawait logs.send(new DeleteLogGroupCommand({ logGroupName: g }));\nconsole.log('serverless node cloudwatch logs sdk passed');"
+      ]
+    }
+  ]
+}

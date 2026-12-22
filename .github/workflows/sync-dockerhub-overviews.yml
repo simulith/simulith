@@ -1,0 +1,25 @@
+name: Sync Docker Hub overviews
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The release job runs this same script; serialize so both never PATCH Hub at once.
+concurrency:
+  group: dockerhub-overviews
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Push overview markdown to Hub
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Sync repository descriptions from runtime/dockerhub/
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: python3 runtime/scripts/sync-dockerhub-overviews.py

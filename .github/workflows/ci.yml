@@ -1,0 +1,351 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+# Only the newest push to a PR keeps a runner. A main run is never cancelled
+# once it has started.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# No secret is required. DOCKERHUB_USERNAME / DOCKERHUB_TOKEN are optional and
+# only raise the anonymous Docker Hub pull rate limit; fork pull requests run
+# without them.
+
+jobs:
+  # Scoping happens through job-level `if`, never through `on: paths:`. A
+  # workflow skipped by path filtering never creates its checks, so required
+  # status checks stay Pending forever; a job skipped by `if` reports as Skipped,
+  # which required checks accept.
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      runtime: ${{ steps.detect.outputs.runtime }}
+      runtime_packaging: ${{ steps.detect.outputs.runtime_packaging }}
+      console: ${{ steps.detect.outputs.console }}
+      docs: ${{ steps.detect.outputs.docs }}
+      verify_services: ${{ steps.detect.outputs.verify_services }}
+      benchmark_services: ${{ steps.detect.outputs.benchmark_services }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed areas
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          run_everything() {
+            for area in runtime runtime_packaging console docs; do
+              echo "$area=true" >> "$GITHUB_OUTPUT"
+            done
+          }
+
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "No usable diff base ($BASE_SHA) — running every area."
+            run_everything
+            echo "verify_services=all" >> "$GITHUB_OUTPUT"
+            echo "benchmark_services=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          files=$(git diff --name-only "$BASE_SHA" HEAD)
+          echo "Changed files:"
+          echo "$files"
+
+          # A change to this workflow re-validates every area. Service verify
+          # and benchmark scope still come from the file list below.
+          if echo "$files" | grep -qE '^\.github/workflows/ci\.yml$'; then
+            echo "ci.yml changed — running every area."
+            run_everything
+          else
+            # Documentation and example trees are read by no Go test, so they must
+            # not pull in the Go and Docker jobs. Parity counts are checked by the
+            # docs-parity job instead.
+            code_files=$(echo "$files" | grep -vE '^(runtime|console)/(docs|dockerhub|examples)/|^(runtime|console)/[^/]*\.md$' || true)
+
+            for area in runtime console; do
+              if echo "$code_files" | grep -qE "^${area}/"; then
+                echo "$area=true" >> "$GITHUB_OUTPUT"
+              elif [ "$area" = "console" ] && echo "$code_files" | grep -qE '^runtime/scripts/run-console-v2-smoke\.mjs$'; then
+                echo "console=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "$area=false" >> "$GITHUB_OUTPUT"
+              fi
+            done
+
+            # The Docker parity smoke runs the same Go code as the native one
+            # (CGO_ENABLED=0, pure-Go SQLite), so on a PR it only adds signal when
+            # the packaging changed.
+            if [ "$EVENT_NAME" != "pull_request" ] \
+              || echo "$code_files" | grep -qE '^runtime/(Dockerfile|Dockerfile\.release|\.dockerignore|docker-compose[^/]*\.yml|nodejs/|cmd/|go\.mod|go\.sum|scripts/ci-verify-smoke-docker\.sh)'; then
+              echo "runtime_packaging=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "runtime_packaging=false" >> "$GITHUB_OUTPUT"
+            fi
+
+            if echo "$files" | grep -qE '^(runtime/docs/|runtime/internal/verify/|console/src/data/inspector-known-limits\.json|runtime/scripts/check-[a-z-]+\.py|runtime/scripts/verify_opmap\.py)'; then
+              echo "docs=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "docs=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+          # Verify and per-service benchmarks follow the touched services.
+          # Shared runtime code selects every service.
+          echo "$files" | node runtime/scripts/ci-affected-services.mjs --github-output
+
+  dco:
+    name: DCO sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Every commit has Signed-off-by
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            if ! git log -1 --format=%B "$sha" | grep -qiE '^Signed-off-by: .+ <.+>'; then
+              echo "::error::Commit $sha has no Signed-off-by line (git commit -s). See CONTRIBUTING.md."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  docs-parity:
+    name: Docs parity
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Parity counts, verify depth, and service scope
+        run: |
+          python3 runtime/scripts/check-docs-parity-sync.py
+          python3 runtime/scripts/check-verify-depth.py
+          python3 runtime/scripts/check-verify-scenarios.py
+          python3 runtime/scripts/verify_opmap.py
+          python3 runtime/scripts/check-inspector-limit-index.py
+          python3 runtime/scripts/check-docs-service-scope.py
+
+  scripts:
+    name: Script unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Node script tests
+        run: |
+          node --test runtime/scripts/ci-affected-services.test.mjs
+          node --test runtime/scripts/run-iac-corpus.test.mjs
+
+  runtime:
+    name: Runtime
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true'
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache-dependency-path: runtime/go.sum
+      - name: Login to Docker Hub (optional, rate limits only)
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Pre-pull Postgres RDS sidecar image
+        run: docker pull postgres:15-alpine
+      - name: Test
+        working-directory: runtime
+        run: go test ./...
+      - name: Build
+        working-directory: runtime
+        run: go build ./cmd/simulith
+
+  console:
+    name: Console
+    needs: changes
+    if: needs.changes.outputs.console == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - name: Install
+        working-directory: console
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+      - name: Typecheck
+        working-directory: console
+        run: npm run typecheck
+      - name: Build
+        working-directory: console
+        run: npm run build
+      - name: Inspector known-limit index
+        run: python3 runtime/scripts/check-inspector-limit-index.py
+      - name: Inspector known-limit unit tests
+        working-directory: console
+        run: npm run test:inspector
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache-dependency-path: runtime/go.sum
+      - name: Console panel SDK smoke
+        working-directory: console
+        env:
+          SIMULITH_PORT: "14567"
+          CONSOLE_SMOKE_PORT: "19081"
+        run: node scripts/run-panel-smoke-ci.mjs
+      - name: Install Playwright browser
+        working-directory: console
+        run: npx playwright install --with-deps chromium
+      - name: E2E
+        working-directory: console
+        run: npm run test:e2e
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Docker build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./console
+          file: ./console/Dockerfile
+          load: true
+          tags: simulith-console:ci
+          cache-from: type=gha,scope=simulith-console-docker
+
+  parity-smoke:
+    name: Parity smoke
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true' && needs.changes.outputs.verify_services != 'none'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache-dependency-path: runtime/go.sum
+      - name: Pre-pull Postgres RDS sidecar image
+        run: docker pull postgres:15-alpine
+      - name: Build simulith
+        working-directory: runtime
+        run: |
+          mkdir -p bin
+          go build -o bin/simulith ./cmd/simulith
+      - name: Parity verify smoke (--skip-aws)
+        working-directory: runtime
+        env:
+          SIMULITH_BIN: ./bin/simulith
+          ARTIFACTS_DIR: artifacts
+          VERIFY_DDB_EXTENDED: "true"
+          VERIFY_SERVICES: ${{ needs.changes.outputs.verify_services }}
+        run: bash ./scripts/ci-verify-smoke.sh
+      - name: Upload parity reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parity-verify-reports
+          path: runtime/artifacts/verify-*.json
+          if-no-files-found: warn
+
+  # Same scenarios and Go code as `Parity smoke`, against the packaged image.
+  parity-smoke-docker:
+    name: Parity smoke (Docker)
+    needs: changes
+    if: needs.changes.outputs.runtime == 'true' && needs.changes.outputs.runtime_packaging == 'true' && needs.changes.outputs.verify_services != 'none'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache-dependency-path: runtime/go.sum
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: parity_setup_buildx
+        continue-on-error: true
+      # Built through buildx so it reads the shared layer cache. If this step
+      # fails, the smoke script still builds the image.
+      - name: Prebuild runtime image (layer cache)
+        if: steps.parity_setup_buildx.outcome == 'success'
+        continue-on-error: true
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./runtime
+          file: ./runtime/Dockerfile
+          load: true
+          tags: simulith-runtime:local
+          cache-from: type=gha,scope=simulith-runtime-docker
+          cache-to: type=gha,scope=simulith-runtime-docker,mode=max,ignore-error=true
+      - name: Build simulith CLI
+        working-directory: runtime
+        run: |
+          mkdir -p bin
+          go build -o bin/simulith ./cmd/simulith
+      - name: Parity verify smoke (Docker Compose)
+        working-directory: runtime
+        env:
+          SIMULITH_BIN: ./bin/simulith
+          ARTIFACTS_DIR: artifacts
+          COMPOSE_MODE: runtime
+          VERIFY_SERVICES: ${{ needs.changes.outputs.verify_services }}
+        run: bash ./scripts/ci-verify-smoke-docker.sh
+      - name: Upload Docker parity reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parity-verify-docker-reports
+          path: runtime/artifacts/verify-docker-*.json
+          if-no-files-found: warn
+
+  # Catalogs under runtime/benchmarks/per-service/<svc>. A one-service diff runs
+  # that catalog; shared runtime code runs every catalog.
+  per-service-benchmarks:
+    name: Per-service benchmarks
+    needs: changes
+    if: needs.changes.outputs.benchmark_services != 'none' && needs.changes.outputs.benchmark_services != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache-dependency-path: runtime/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Benchmarks for affected services
+        working-directory: runtime
+        env:
+          BENCHMARK_SERVICES: ${{ needs.changes.outputs.benchmark_services }}
+          SIMULITH_BIN: ./bin/simulith
+          SIMULITH_ENDPOINT: http://127.0.0.1:4566
+        run: bash ./scripts/ci-per-service-benchmarks.sh

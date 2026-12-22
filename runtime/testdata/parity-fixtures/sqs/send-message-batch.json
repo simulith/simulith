@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "service": "sqs",
+  "scenario": "send-message-batch",
+  "source": "aws",
+  "steps": [
+    {
+      "op": "ReceiveMessage",
+      "body": {
+        "Messages": [
+          {
+            "Attributes": null,
+            "Body": "alpha",
+            "MD5OfBody": "2c1743a391305fbf367df8e4f069f9f9",
+            "MD5OfMessageAttributes": null,
+            "MessageAttributes": null,
+            "MessageId": "4d7d5ec2-7c0f-4f64-beb9-6a5d309542c9",
+            "ReceiptHandle": "AQEBKVAfwRzEuDMvD5I38F7rNvoGRjjpyNo7/B24cFRjrOK57BMUbaDtLS9EYJG6Qcg4feuyYbahsktATe8O/C+7EAp9YS0sjQRlAPtCMbmyT5P2UsdZsA5vqZvzudcRt/OyUdFE669GuhtrmOsZ1GIJyHJtoMQ1E0PTO+Tr7yo6gD1VNmyd8c+4kU/6Gs6olw3L6E6C4B+1LVjjo4YDogRdsiYv+vbl8erCKxexjlsrqarqFCJPIhH75r3zuWu6E6rw71kO+fOaNM4OVQf3BI4yR1dx0AgJCnM/FAa7R6gezDzjVWJcfXkTf94zFtrw6zTZtwbJcFeZlDZpeCfH8aPxLugGSkQ2QCHGjtA+jlPn0rLD5VWYpznyRC/J0RA3AZPQvA7hOgmjJ7Mr5oFKA17OTuDFbY8nTQ01HYYMoNnfScY="
+          },
+          {
+            "Attributes": null,
+            "Body": "beta",
+            "MD5OfBody": "987bcab01b929eb2c07877b224215c92",
+            "MD5OfMessageAttributes": null,
+            "MessageAttributes": null,
+            "MessageId": "8799f703-4dce-4e4c-bb53-9ea0cf421618",
+            "ReceiptHandle": "AQEBdOiWgAHVOTjb4NAnDySITr9g2KpW4g9ELU/5hvgiiCEaYy5NaAyy/OterBEiXq31UajNrTg7CSvE6P0xKdkJ8r8a9cJFI0GkTaHVEpaosqdUb9IjwkgNCPxSTnA90aUHrRlxJ6ELP7XyocUqCkA26I+Ocyye1p19dJ5hoIl/YgBirIQoAkBKR8IJm92V4t7EeR8oX5JhE0HC7CJn0IjjaQmDM523YfR5yK81qOWuYZOeWmck3zVZqsV9kXao2qrAYTpRXhVW0kXhiVfnodpK4xfh0huYCP5QKqTuawEF1FIOlaciUxitVu//617yyL8cl3LH10hawJbACdWjJ65rLWooNtV24zcty4afj/dlCykMQHSexJ5nOckjkEfSZRgPNDIxx7fRH43OSL2kvJv8e6/LbGmUAASgfiaTnK4fxe8="
+          }
+        ],
+        "ResultMetadata": {}
+      }
+    }
+  ]
+}

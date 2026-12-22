@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "secretsmanager",
+  "description": "Five pinned public repos / harnesses exercising AWS Secrets Manager against Simulith",
+  "repos": [
+    {
+      "id": "boto3-sm-lifecycle",
+      "name": "boto3 secret lifecycle",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "secretsmanager",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-sm-' + uuid.uuid4().hex[:8]\nsm = boto3.client('secretsmanager')\nsm.create_secret(Name=name, SecretString='lifecycle-secret')\nval = sm.get_secret_value(SecretId=name)['SecretString']\nassert val == 'lifecycle-secret', val\nsm.delete_secret(SecretId=name, ForceDeleteWithoutRecovery=True)\nprint('boto3 sm lifecycle passed')"
+      ]
+    },
+    {
+      "id": "boto3-sm-put-value",
+      "name": "boto3 PutSecretValue",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "secretsmanager",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-put-' + uuid.uuid4().hex[:8]\nsm = boto3.client('secretsmanager')\nsm.create_secret(Name=name, SecretString='v1')\nsm.put_secret_value(SecretId=name, SecretString='v2')\nassert sm.get_secret_value(SecretId=name)['SecretString'] == 'v2'\nsm.delete_secret(SecretId=name, ForceDeleteWithoutRecovery=True)\nprint('boto3 sm put value passed')"
+      ]
+    },
+    {
+      "id": "boto3-sm-describe",
+      "name": "boto3 DescribeSecret",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "secretsmanager",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-desc-' + uuid.uuid4().hex[:8]\nsm = boto3.client('secretsmanager')\nsm.create_secret(Name=name, SecretString='x', Description='per-svc probe')\nd = sm.describe_secret(SecretId=name)\nassert d['Name'] == name and d.get('Description') == 'per-svc probe', d\nsm.delete_secret(SecretId=name, ForceDeleteWithoutRecovery=True)\nprint('boto3 sm describe passed')"
+      ]
+    },
+    {
+      "id": "boto3-sm-list-tags",
+      "name": "boto3 ListSecrets + TagResource",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "secretsmanager",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-tags-' + uuid.uuid4().hex[:8]\nsm = boto3.client('secretsmanager')\nsm.create_secret(Name=name, SecretString='t')\nsm.tag_resource(SecretId=name, Tags=[{'Key': 'team', 'Value': 'platform'}])\nnames = {s['Name'] for s in sm.list_secrets()['SecretList']}\nassert name in names, names\nd = sm.describe_secret(SecretId=name)\nassert any(t['Key'] == 'team' and t['Value'] == 'platform' for t in d.get('Tags', [])), d.get('Tags')\nsm.delete_secret(SecretId=name, ForceDeleteWithoutRecovery=True)\nprint('boto3 sm list tags passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-sm-sdk",
+      "name": "Serverless template + AWS SDK v3 Secrets Manager",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "secretsmanager",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-env-variables-encrypted-in-a-file",
+      "setup": ["npm", "install", "@aws-sdk/client-secrets-manager"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { SecretsManagerClient, CreateSecretCommand, GetSecretValueCommand, DeleteSecretCommand } from '@aws-sdk/client-secrets-manager';\nconst name = `sls-sm-${randomUUID().slice(0, 8)}`;\nconst sm = new SecretsManagerClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nawait sm.send(new CreateSecretCommand({ Name: name, SecretString: 'from-sdk-v3' }));\nconst g = await sm.send(new GetSecretValueCommand({ SecretId: name }));\nif (g.SecretString !== 'from-sdk-v3') throw new Error('bad secret: ' + g.SecretString);\nawait sm.send(new DeleteSecretCommand({ SecretId: name, ForceDeleteWithoutRecovery: true }));\nconsole.log('serverless node secretsmanager sdk passed');"
+      ]
+    }
+  ]
+}

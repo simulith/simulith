@@ -1,0 +1,68 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build outputs
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# Terraform
+**/.terraform/
+**/.terraform.lock.hcl
+**/terraform.tfstate
+**/terraform.tfstate.*
+**/terraform.tfvars
+**/crash.log
+**/override.tf
+**/override.tf.json
+**/*_override.tf
+**/*_override.tf.json
+
+# Serverless
+.serverless/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.adr/
+adr-trace.json
+
+# Console Playwright
+console/.e2e-state/
+console/test-results/
+console/playwright-report/
+console/e2e-artifacts/
+console/blob-report/
+
+# Runtime local dev (Simulith)
+runtime/config.yaml
+runtime/bad.yaml
+runtime/.simulith/
+# Local benchmark/verify output; go.mod is tracked so clone trees do not break `go test ./...`.
+runtime/artifacts/**
+!runtime/artifacts/go.mod
+runtime/bin/
+runtime/tmp/
+runtime/simulith-dev.exe
+runtime/simulith.exe
+runtime/simulith
+runtime/simulith-linux
+runtime/simulith-linux-deploy
+runtime/simulith-*-patched*

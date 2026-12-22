@@ -1,0 +1,26 @@
+services:
+  simulith:
+    build: .
+    # Fixed tag rather than the project-derived name, so CI can prebuild this
+    # image against the shared buildx cache and compose reuses it.
+    image: simulith-runtime:local
+    ports:
+      - "${SIMULITH_RUNTIME_HOST_PORT:-4566}:${SIMULITH_PORT:-4566}"
+    environment:
+      SIMULITH_HOST: "0.0.0.0"
+      SIMULITH_PORT: "${SIMULITH_PORT:-4566}"
+    restart: unless-stopped
+    volumes:
+      # Named volume (default): persists /app/.simulith across container recreates.
+      - simulith-data:/app/.simulith
+      # Optional bind mount for host-visible state (Phase 3 SQLite):
+      # - ./.simulith:/app/.simulith
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4566/health"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  simulith-data:

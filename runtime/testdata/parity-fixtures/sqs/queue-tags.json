@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "service": "sqs",
+  "scenario": "queue-tags",
+  "source": "aws",
+  "steps": [
+    {
+      "op": "ListQueueTags",
+      "body": {
+        "ResultMetadata": {},
+        "Tags": {
+          "Environment": "verify"
+        }
+      }
+    }
+  ]
+}

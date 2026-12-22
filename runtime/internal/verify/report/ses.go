@@ -1,0 +1,52 @@
+package report
+
+import (
+	"time"
+
+	verifyses "github.com/simulith/simulith/runtime/internal/verify/ses"
+)
+
+// SESMeta carries run metadata when converting an SES verify report.
+type SESMeta struct {
+	Region           string
+	SimulithEndpoint string
+	SkipAWS          bool
+	Timestamp        time.Time
+}
+
+// FromSES maps an in-memory SES verify report to the serializable compatibility report.
+func FromSES(r *verifyses.Report, meta SESMeta) *CompatibilityReport {
+	mode := ModeParity
+	if meta.SkipAWS {
+		mode = ModeSmoke
+	}
+	ts := meta.Timestamp
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+
+	scenarios := make([]ScenarioRecord, 0, len(r.Results))
+	for _, res := range r.Results {
+		scenarios = append(scenarios, ScenarioRecord{
+			Name:       res.Name,
+			Passed:     res.Passed,
+			Error:      res.Error,
+			Diff:       res.Diff,
+			DiffDetail: DiffDetailFromCompare(res.FieldDiff),
+		})
+	}
+
+	cleanup := append([]string(nil), r.CleanupFailed...)
+
+	return &CompatibilityReport{
+		Version:          Version,
+		Service:          "ses",
+		Mode:             mode,
+		Timestamp:        ts,
+		Region:           meta.Region,
+		SimulithEndpoint: meta.SimulithEndpoint,
+		Summary:          BuildSummary(r.Passed, r.Failed, mode),
+		Scenarios:        scenarios,
+		CleanupFailed:    cleanup,
+	}
+}

@@ -1,0 +1,18 @@
+# Optional overlay — host Docker socket for RDS Postgres + EC2 SSH sidecars.
+#
+# Merge with published or workshop all-in-one:
+#   docker compose -f docker-compose.all-in-one.published.yml -f docker-compose.all-in-one.sidecar.yml up -d
+#   docker compose -f docker-compose.all-in-one.yml -f docker-compose.all-in-one.sidecar.yml up --build
+#
+# Requires Docker on the HOST (Docker Desktop). The runtime image ships docker-cli only.
+# Run as root so the process can access the mounted socket (same as docker run in dockerhub README).
+#
+# Windows (Docker Desktop): use //var/run/docker.sock as the host path — example:
+#   - //var/run/docker.sock:/var/run/docker.sock
+# Linux / macOS: /var/run/docker.sock:/var/run/docker.sock
+
+services:
+  simulith:
+    user: root
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

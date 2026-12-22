@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "service": "s3",
+  "description": "Five pinned public repos / templates exercising S3 against Simulith",
+  "repos": [
+    {
+      "id": "boto3-s3-resource",
+      "name": "boto3 S3 Resource integration",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "s3",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", ".", "pytest"],
+      "env": { "AWS_DEFAULT_REGION": "us-west-2" },
+      "test": ["python", "-m", "pytest", "tests/integration/test_s3.py::TestS3Resource::test_s3", "-q", "--tb=line"]
+    },
+    {
+      "id": "boto3-s3-multipart",
+      "name": "boto3 S3 Resource multipart upload",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "s3",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", ".", "pytest"],
+      "env": { "AWS_DEFAULT_REGION": "us-west-2" },
+      "test": ["python", "-m", "pytest", "tests/integration/test_s3.py::TestS3Resource::test_s3_multipart", "-q", "--tb=line"]
+    },
+    {
+      "id": "boto3-s3-client-depth",
+      "name": "boto3 client put/get/head/list/copy/delete",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "s3",
+      "category": "Official AWS SDK (client depth)",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import boto3, uuid\nfrom botocore.config import Config\ns3 = boto3.client('s3', config=Config(s3={'addressing_style': 'path'}))\nname = f'per-svc-s3-{uuid.uuid4().hex[:10]}'\ns3.create_bucket(Bucket=name)\nbody = b'payload-per-svc'\ns3.put_object(Bucket=name, Key='obj/a.txt', Body=body, ContentType='text/plain')\nhead = s3.head_object(Bucket=name, Key='obj/a.txt')\nassert head['ContentLength'] == len(body)\nassert s3.get_object(Bucket=name, Key='obj/a.txt')['Body'].read() == body\ns3.copy_object(Bucket=name, CopySource=f'{name}/obj/a.txt', Key='obj/b.txt')\nlisted = s3.list_objects_v2(Bucket=name, Prefix='obj/')\nassert listed['KeyCount'] >= 2\ns3.delete_objects(Bucket=name, Delete={'Objects': [{'Key': 'obj/a.txt'}, {'Key': 'obj/b.txt'}]})\ns3.delete_bucket(Bucket=name)\nprint('boto3 s3 client depth passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-s3-file-replicator",
+      "name": "Serverless Node S3 copy on event",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "s3",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-s3-file-replicator",
+      "setup": ["npm", "install"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { S3Client, CreateBucketCommand, PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';\nconst s3 = new S3Client({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1', forcePathStyle: true });\nconst src = `src-${randomUUID().slice(0, 8)}`;\nconst dst = `dst-${randomUUID().slice(0, 8)}`;\nawait s3.send(new CreateBucketCommand({ Bucket: src }));\nawait s3.send(new CreateBucketCommand({ Bucket: dst }));\nawait s3.send(new PutObjectCommand({ Bucket: src, Key: 'file.txt', Body: 'replicate-me' }));\nprocess.env.OUTPUT_BUCKET = dst;\nconst { replicate } = await import('./handler.js');\nawait replicate({ Records: [{ s3: { bucket: { name: src }, object: { key: 'file.txt' } } }] });\nconst head = await s3.send(new HeadObjectCommand({ Bucket: dst, Key: 'file.txt' }));\nif (!head.ContentLength) throw new Error('copy missing');\nconsole.log('serverless s3 replicator passed');"
+      ]
+    },
+    {
+      "id": "boto3-s3-batch-delete",
+      "name": "boto3 S3 batch delete objects",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "s3",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", ".", "pytest"],
+      "env": { "AWS_DEFAULT_REGION": "us-west-2" },
+      "test": ["python", "-m", "pytest", "tests/integration/test_s3.py::TestS3Resource::test_s3_batch_delete", "-q", "--tb=line"]
+    }
+  ]
+}

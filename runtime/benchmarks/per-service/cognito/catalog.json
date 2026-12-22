@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "cognito",
+  "description": "Five pinned harnesses exercising Amazon Cognito User Pools (cognito-idp) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-cognito-pool-crud",
+      "name": "boto3 user pool create / describe / delete",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cognito",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-cog-' + uuid.uuid4().hex[:8]\ncog = boto3.client('cognito-idp')\nout = cog.create_user_pool(PoolName=name)\npool_id = out['UserPool']['Id']\nassert out['UserPool']['Name'] == name, out\nd = cog.describe_user_pool(UserPoolId=pool_id)['UserPool']\nassert d['Id'] == pool_id and d['Name'] == name, d\ncog.delete_user_pool(UserPoolId=pool_id)\nprint('boto3 cognito pool crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-cognito-list",
+      "name": "boto3 ListUserPools membership",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cognito",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-list-' + uuid.uuid4().hex[:8]\ncog = boto3.client('cognito-idp')\nout = cog.create_user_pool(PoolName=name)\npool_id = out['UserPool']['Id']\nids = {p['Id'] for p in cog.list_user_pools(MaxResults=60)['UserPools']}\nassert pool_id in ids, ids\ncog.delete_user_pool(UserPoolId=pool_id)\nprint('boto3 cognito list passed')"
+      ]
+    },
+    {
+      "id": "boto3-cognito-client",
+      "name": "boto3 app client create + list",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cognito",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-cli-' + uuid.uuid4().hex[:8]\ncog = boto3.client('cognito-idp')\npool_id = cog.create_user_pool(PoolName=name)['UserPool']['Id']\nclient = cog.create_user_pool_client(UserPoolId=pool_id, ClientName='probe')['UserPoolClient']\nassert client['ClientName'] == 'probe', client\nlisted = {c['ClientId'] for c in cog.list_user_pool_clients(UserPoolId=pool_id, MaxResults=60)['UserPoolClients']}\nassert client['ClientId'] in listed, listed\ncog.delete_user_pool(UserPoolId=pool_id)\nprint('boto3 cognito client passed')"
+      ]
+    },
+    {
+      "id": "boto3-cognito-admin-user",
+      "name": "boto3 AdminCreateUser + AdminGetUser",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cognito",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-adm-' + uuid.uuid4().hex[:8]\ncog = boto3.client('cognito-idp')\npool_id = cog.create_user_pool(PoolName=name)['UserPool']['Id']\nuser = 'probe-' + uuid.uuid4().hex[:6]\ncog.admin_create_user(UserPoolId=pool_id, Username=user, MessageAction='SUPPRESS')\nd = cog.admin_get_user(UserPoolId=pool_id, Username=user)\nassert d['Username'] == user, d\ncog.delete_user_pool(UserPoolId=pool_id)\nprint('boto3 cognito admin user passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-cognito-sdk",
+      "name": "Serverless examples + SDK v3 Cognito",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "cognito",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-auth0-cognito-custom-authorizers-api",
+      "setup": ["npm", "install", "@aws-sdk/client-cognito-identity-provider"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { CognitoIdentityProviderClient, CreateUserPoolCommand, DescribeUserPoolCommand, DeleteUserPoolCommand } from '@aws-sdk/client-cognito-identity-provider';\nconst name = `sls-cog-${randomUUID().slice(0, 8)}`;\nconst client = new CognitoIdentityProviderClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst created = await client.send(new CreateUserPoolCommand({ PoolName: name }));\nconst poolId = created.UserPool?.Id;\nif (!poolId) throw new Error('bad create: ' + JSON.stringify(created));\nconst got = await client.send(new DescribeUserPoolCommand({ UserPoolId: poolId }));\nif (got.UserPool?.Name !== name) throw new Error('bad describe: ' + JSON.stringify(got.UserPool));\nawait client.send(new DeleteUserPoolCommand({ UserPoolId: poolId }));\nconsole.log('serverless node cognito sdk passed');"
+      ]
+    }
+  ]
+}

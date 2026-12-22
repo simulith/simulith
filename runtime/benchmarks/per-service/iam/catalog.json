@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "iam",
+  "description": "Five pinned harnesses exercising Amazon IAM (Query API) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-iam-role-crud",
+      "name": "boto3 CreateRole / GetRole / DeleteRole",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "iam",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import json, uuid, boto3\nname = 'per-svc-' + uuid.uuid4().hex[:8]\ndoc = json.dumps({\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]})\niam = boto3.client('iam')\nout = iam.create_role(RoleName=name, AssumeRolePolicyDocument=doc)\nassert out['Role']['RoleName'] == name, out\niam.get_role(RoleName=name)\niam.delete_role(RoleName=name)\nprint('boto3 iam role crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-iam-list-roles",
+      "name": "boto3 ListRoles membership",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "iam",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import json, uuid, boto3\nname = 'per-list-' + uuid.uuid4().hex[:8]\ndoc = json.dumps({\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]})\niam = boto3.client('iam')\niam.create_role(RoleName=name, AssumeRolePolicyDocument=doc)\nnames = {r['RoleName'] for r in iam.list_roles()['Roles']}\nassert name in names, names\niam.delete_role(RoleName=name)\nprint('boto3 iam list roles passed')"
+      ]
+    },
+    {
+      "id": "boto3-iam-policy-crud",
+      "name": "boto3 CreatePolicy / GetPolicy / DeletePolicy",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "iam",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import json, uuid, boto3\npname = 'per-pol-' + uuid.uuid4().hex[:8]\npdoc = json.dumps({\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"s3:ListBucket\",\"Resource\":\"*\"}]})\niam = boto3.client('iam')\npol = iam.create_policy(PolicyName=pname, PolicyDocument=pdoc)\narn = pol['Policy']['Arn']\nassert iam.get_policy(PolicyArn=arn)['Policy']['PolicyName'] == pname\niam.delete_policy(PolicyArn=arn)\nprint('boto3 iam policy crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-iam-attach",
+      "name": "boto3 AttachRolePolicy + ListAttachedRolePolicies",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "iam",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import json, uuid, boto3\nrname = 'per-att-' + uuid.uuid4().hex[:8]\npname = 'per-attp-' + uuid.uuid4().hex[:8]\nassume = json.dumps({\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]})\npdoc = json.dumps({\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sqs:ListQueues\",\"Resource\":\"*\"}]})\niam = boto3.client('iam')\niam.create_role(RoleName=rname, AssumeRolePolicyDocument=assume)\narn = iam.create_policy(PolicyName=pname, PolicyDocument=pdoc)['Policy']['Arn']\niam.attach_role_policy(RoleName=rname, PolicyArn=arn)\nattached = {p['PolicyArn'] for p in iam.list_attached_role_policies(RoleName=rname)['AttachedPolicies']}\nassert arn in attached, attached\niam.detach_role_policy(RoleName=rname, PolicyArn=arn)\niam.delete_policy(PolicyArn=arn)\niam.delete_role(RoleName=rname)\nprint('boto3 iam attach passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-iam-sdk",
+      "name": "Serverless aws-node + SDK v3 IAM",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "iam",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-iam"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { IAMClient, CreateRoleCommand, GetRoleCommand, DeleteRoleCommand } from '@aws-sdk/client-iam';\nconst name = `sls-iam-${randomUUID().slice(0, 8)}`;\nconst doc = JSON.stringify({ Version: '2012-10-17', Statement: [{ Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' }, Action: 'sts:AssumeRole' }] });\nconst client = new IAMClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nawait client.send(new CreateRoleCommand({ RoleName: name, AssumeRolePolicyDocument: doc }));\nconst got = await client.send(new GetRoleCommand({ RoleName: name }));\nif (got.Role?.RoleName !== name) throw new Error('bad role: ' + JSON.stringify(got.Role));\nawait client.send(new DeleteRoleCommand({ RoleName: name }));\nconsole.log('serverless node iam sdk passed');"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "service": "sqs",
+  "scenario": "send-receive-delete",
+  "source": "aws",
+  "steps": [
+    {
+      "op": "ReceiveMessage",
+      "body": {
+        "Messages": [
+          {
+            "Attributes": null,
+            "Body": "simulith-verify-payload",
+            "MD5OfBody": "35ac6b5cfe471efb405ffff088bd5d27",
+            "MD5OfMessageAttributes": null,
+            "MessageAttributes": null,
+            "MessageId": "447531c9-1a83-4363-a7a7-24dbac4ab5dc",
+            "ReceiptHandle": "AQEBI4cP/HEAajJZKWiOS/WqkqES1GMoIoxOFEQl4Suako/ERQ/6Coot4f7iuiz5LOb8LqJRbhYsFs565Z464eWre1K2dIeme2Kmt8YMyBaR+pRO/0hJe4LbXa9fBBRmYl10Z3CZdI+Swjb6O9/RIfGi7WR/T5jNe0zuju+IMolxS7zlPjzJNNFXw6QlD0p0zTiByhI9wltVIulbPdwzvaSsKzDeqCDqAqf9RpmvWc7nCLzYk+1KCHvAvSh58d72ze5uyNvW0f2R5xjK15wMZ/FF3Y//QU7LFJ+CFGS9l3gubUbE5Cjey8aUmRRdsj4VTmPfjDv8zl3cnEX//1P2FhH/LY8k6PTPb6lzTiAFyGzk8dQMMxYoVzkrBRFUuX/bi59u24C1YpgsfSLt8MVduKTAAgJ4xnqQK+Nn1eCgimOlO9k="
+          }
+        ],
+        "ResultMetadata": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "cost-explorer",
+  "description": "Five pinned harnesses exercising AWS Cost Explorer (ce) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-ce-group-service",
+      "name": "boto3 GetCostAndUsage GroupBy SERVICE",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cost-explorer",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import datetime, boto3\nfrom datetime import timezone\nnow = datetime.datetime.now(timezone.utc)\nday = now.strftime('%Y-%m-%d')\nend = (now + datetime.timedelta(days=1)).strftime('%Y-%m-%d')\nboto3.client('dynamodb').list_tables()\nce = boto3.client('ce')\nout = ce.get_cost_and_usage(TimePeriod={'Start': day, 'End': end}, Granularity='DAILY', Metrics=['UnblendedCost', 'UsageQuantity'], GroupBy=[{'Type': 'DIMENSION', 'Key': 'SERVICE'}])\nassert out.get('ResultsByTime'), out\nprint('boto3 ce group service passed')"
+      ]
+    },
+    {
+      "id": "boto3-ce-group-usage",
+      "name": "boto3 GetCostAndUsage GroupBy USAGE_TYPE",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cost-explorer",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import datetime, boto3\nfrom datetime import timezone\nnow = datetime.datetime.now(timezone.utc)\nday = now.strftime('%Y-%m-%d')\nend = (now + datetime.timedelta(days=1)).strftime('%Y-%m-%d')\nboto3.client('sqs').list_queues()\nce = boto3.client('ce')\nout = ce.get_cost_and_usage(TimePeriod={'Start': day, 'End': end}, Granularity='DAILY', Metrics=['UnblendedCost'], GroupBy=[{'Type': 'DIMENSION', 'Key': 'USAGE_TYPE'}])\nassert out['ResultsByTime'][0].get('Groups') is not None, out\nprint('boto3 ce group usage passed')"
+      ]
+    },
+    {
+      "id": "boto3-ce-monthly",
+      "name": "boto3 GetCostAndUsage MONTHLY total",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cost-explorer",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import datetime, boto3\nfrom datetime import timezone\nnow = datetime.datetime.now(timezone.utc)\nstart = now.replace(day=1).strftime('%Y-%m-%d')\nif now.month == 12:\n    nend = now.replace(year=now.year + 1, month=1, day=1)\nelse:\n    nend = now.replace(month=now.month + 1, day=1)\nend = nend.strftime('%Y-%m-%d')\nboto3.client('s3').list_buckets()\nce = boto3.client('ce')\nout = ce.get_cost_and_usage(TimePeriod={'Start': start, 'End': end}, Granularity='MONTHLY', Metrics=['UnblendedCost', 'UsageQuantity'])\nassert len(out.get('ResultsByTime', [])) >= 1, out\nprint('boto3 ce monthly passed')"
+      ]
+    },
+    {
+      "id": "boto3-ce-dim-service",
+      "name": "boto3 GetDimensionValues SERVICE",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "cost-explorer",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import datetime, boto3\nfrom datetime import timezone\nnow = datetime.datetime.now(timezone.utc)\nday = now.strftime('%Y-%m-%d')\nend = (now + datetime.timedelta(days=1)).strftime('%Y-%m-%d')\nboto3.client('lambda').list_functions()\nce = boto3.client('ce')\nout = ce.get_dimension_values(TimePeriod={'Start': day, 'End': end}, Dimension='SERVICE', Context='COST_AND_USAGE')\nassert 'DimensionValues' in out, out\nprint('boto3 ce dim service passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-ce-sdk",
+      "name": "Serverless aws-node + SDK v3 Cost Explorer",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "cost-explorer",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node",
+      "setup": ["npm", "install", "@aws-sdk/client-cost-explorer@3.758.0", "@aws-sdk/client-dynamodb@3.758.0"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { DynamoDBClient, ListTablesCommand } from '@aws-sdk/client-dynamodb';\nimport { CostExplorerClient, GetCostAndUsageCommand } from '@aws-sdk/client-cost-explorer';\nconst ep = process.env.SIMULITH_ENDPOINT;\nconst region = 'us-east-1';\nawait new DynamoDBClient({ endpoint: ep, region }).send(new ListTablesCommand({}));\nconst day = new Date().toISOString().slice(0, 10);\nconst end = new Date(Date.now() + 86400000).toISOString().slice(0, 10);\nconst ce = new CostExplorerClient({ endpoint: ep, region });\nconst out = await ce.send(new GetCostAndUsageCommand({ TimePeriod: { Start: day, End: end }, Granularity: 'DAILY', Metrics: ['UnblendedCost'], GroupBy: [{ Type: 'DIMENSION', Key: 'SERVICE' }] }));\nif (!out.ResultsByTime?.length) throw new Error('no results');\nconsole.log('serverless node ce sdk passed');"
+      ]
+    }
+  ]
+}

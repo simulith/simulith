@@ -1,0 +1,13 @@
+{
+  "matrixUrl": "https://github.com/simulith/simulith-docs/blob/main/compatibility-matrix.md",
+  "entries": [
+    {
+      "matrixSection": "CloudWatch Metrics",
+      "services": ["cloudwatch"],
+      "operation": "Alarms",
+      "status": "partial",
+      "message": "CloudWatch Alarms are only partially implemented in Simulith (see the compatibility matrix for documented gaps).",
+      "matrixAnchor": "cloudwatch-metrics"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "service": "apigateway",
+  "description": "Five pinned harnesses exercising Amazon API Gateway (REST management API) against Simulith",
+  "repos": [
+    {
+      "id": "boto3-apigw-crud",
+      "name": "boto3 REST API create / describe / delete",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "apigateway",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-apigw-' + uuid.uuid4().hex[:8]\napigw = boto3.client('apigateway')\nout = apigw.create_rest_api(name=name)\napi_id = out['id']\nassert out['name'] == name and 'rootResourceId' in out, out\nd = apigw.get_rest_api(restApiId=api_id)\nassert d['id'] == api_id and d['name'] == name, d\napigw.delete_rest_api(restApiId=api_id)\nprint('boto3 apigw crud passed')"
+      ]
+    },
+    {
+      "id": "boto3-apigw-list",
+      "name": "boto3 GetRestApis list membership",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "apigateway",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-list-' + uuid.uuid4().hex[:8]\napigw = boto3.client('apigateway')\nout = apigw.create_rest_api(name=name)\napi_id = out['id']\nids = {a['id'] for a in apigw.get_rest_apis()['items']}\nassert api_id in ids, ids\napigw.delete_rest_api(restApiId=api_id)\nprint('boto3 apigw list passed')"
+      ]
+    },
+    {
+      "id": "boto3-apigw-resource",
+      "name": "boto3 CreateResource + GetResources",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "apigateway",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-res-' + uuid.uuid4().hex[:8]\napigw = boto3.client('apigateway')\napi = apigw.create_rest_api(name=name)\napi_id = api['id']\nroot = api['rootResourceId']\nchild = apigw.create_resource(restApiId=api_id, parentId=root, pathPart='items')\nassert child['pathPart'] == 'items', child\npaths = {r.get('pathPart') for r in apigw.get_resources(restApiId=api_id)['items']}\nassert 'items' in paths, paths\napigw.delete_rest_api(restApiId=api_id)\nprint('boto3 apigw resource passed')"
+      ]
+    },
+    {
+      "id": "boto3-apigw-method",
+      "name": "boto3 PutMethod on root resource",
+      "url": "https://github.com/boto/boto3.git",
+      "sha": "74405eeea71466dd905fedad97d9553f63cf887f",
+      "service": "apigateway",
+      "category": "Official AWS SDK",
+      "runtime": "python",
+      "cwd": ".",
+      "setup": ["python", "-m", "pip", "install", "-e", "."],
+      "test": [
+        "python",
+        "-c",
+        "import uuid, boto3\nname = 'per-svc-meth-' + uuid.uuid4().hex[:8]\napigw = boto3.client('apigateway')\napi = apigw.create_rest_api(name=name)\napi_id = api['id']\nroot = api['rootResourceId']\napigw.put_method(restApiId=api_id, resourceId=root, httpMethod='GET', authorizationType='NONE')\nm = apigw.get_method(restApiId=api_id, resourceId=root, httpMethod='GET')\nassert m['httpMethod'] == 'GET' and m.get('authorizationType') == 'NONE', m\napigw.delete_rest_api(restApiId=api_id)\nprint('boto3 apigw method passed')"
+      ]
+    },
+    {
+      "id": "serverless-node-apigw-sdk",
+      "name": "Serverless examples + SDK v3 API Gateway",
+      "url": "https://github.com/serverless/examples.git",
+      "sha": "516f3cc110706de7f13d7a35dc5f890330ac561a",
+      "service": "apigateway",
+      "category": "Serverless Framework",
+      "runtime": "node",
+      "cwd": "aws-node-rest-api",
+      "setup": ["npm", "install", "@aws-sdk/client-api-gateway"],
+      "test": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { randomUUID } from 'node:crypto';\nimport { APIGatewayClient, CreateRestApiCommand, GetRestApiCommand, DeleteRestApiCommand } from '@aws-sdk/client-api-gateway';\nconst name = `sls-apigw-${randomUUID().slice(0, 8)}`;\nconst client = new APIGatewayClient({ endpoint: process.env.SIMULITH_ENDPOINT, region: 'us-east-1' });\nconst created = await client.send(new CreateRestApiCommand({ name }));\nconst apiId = created.id;\nif (!apiId || !created.rootResourceId) throw new Error('bad create: ' + JSON.stringify(created));\nconst got = await client.send(new GetRestApiCommand({ restApiId: apiId }));\nif (got.name !== name) throw new Error('bad get: ' + JSON.stringify(got));\nawait client.send(new DeleteRestApiCommand({ restApiId: apiId }));\nconsole.log('serverless node apigateway sdk passed');"
+      ]
+    }
+  ]
+}

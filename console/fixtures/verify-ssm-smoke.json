@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "service": "ssm",
+  "mode": "smoke",
+  "timestamp": "2026-06-09T12:00:10Z",
+  "region": "us-east-1",
+  "simulithEndpoint": "http://127.0.0.1:4566",
+  "summary": {
+    "total": 3,
+    "passed": 3,
+    "failed": 0
+  },
+  "scenarios": [
+    { "name": "put-get-parameter", "passed": true },
+    { "name": "get-parameters-by-path", "passed": true },
+    { "name": "delete-parameter", "passed": true }
+  ]
+}

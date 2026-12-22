@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "service": "dynamodb",
+  "mode": "parity",
+  "timestamp": "2026-06-09T12:00:00Z",
+  "region": "us-east-1",
+  "simulithEndpoint": "http://127.0.0.1:4566",
+  "summary": {
+    "total": 2,
+    "passed": 1,
+    "failed": 1,
+    "compatibilityPercent": 50
+  },
+  "scenarios": [
+    {
+      "name": "put-get-item",
+      "passed": true
+    },
+    {
+      "name": "query",
+      "passed": false,
+      "error": "response mismatch between AWS and Simulith",
+      "diff": "first difference at: Item.Name.S\n  AWS:      \"x\"\n  Simulith: \"y\"",
+      "diffDetail": {
+        "path": "Item.Name.S",
+        "aws": "\"x\"",
+        "simulith": "\"y\""
+      }
+    }
+  ],
+  "cleanupFailed": []
+}
