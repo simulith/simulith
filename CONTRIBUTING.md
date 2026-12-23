@@ -2,6 +2,10 @@
 
 Thanks for your interest. Please read this page first. It sets expectations so nobody wastes time.
 
+The default integration branch is **`main`**. Open pull requests against `main`.
+
+AI-assisted contributions are welcome; you must understand, test, and take responsibility for what you submit.
+
 ## Maintenance reality
 
 - Simulith has **one maintainer** who works on it **part time, roughly 4 hours a week**.
@@ -13,7 +17,7 @@ Thanks for your interest. Please read this page first. It sets expectations so n
 
 ## Before you start
 
-- **Bug reports:** include the Simulith version (`simulith version`), how you run it (Docker or binary), the exact AWS CLI/SDK/Terraform call, the response you got, and what AWS returns for the same call if you know it.
+- **Bug reports:** include the Simulith version (`simulith version`), how you run it (Docker or binary), the exact AWS CLI/SDK/Terraform call, the response you got, and what AWS returns for the same call if you know it. When you paste CLI or SDK output, **redact** real 12-digit account IDs (use `123456789012`) and scrub ARNs or queue URLs that embed your account.
 - **New features or services:** open an issue first and wait for a "yes" before writing a lot of code.
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 
@@ -37,6 +41,10 @@ npm run test:inspector
 ```
 
 Run the runtime locally with `go run ./cmd/simulith start` (listens on `127.0.0.1:4566`). See [runtime/docs/quickstart.md](runtime/docs/quickstart.md). The CI workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) is the reference for every check a pull request must pass.
+
+### Windows (PowerShell)
+
+Examples in this repo often use Bash line continuations (`\`). In PowerShell, use backticks for line breaks or paste one line per flag. For AWS CLI JSON, pass a file with forward slashes: `--item file://C:/temp/item.json`. For multiline GitHub CLI pull request bodies: `gh pr create --title "..." --body-file pr-body.md`.
 
 ## Pull request checklist
 
