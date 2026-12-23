@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync"
 )
 
@@ -111,7 +112,7 @@ func acceptProxyConnections(ctx context.Context, ln net.Listener, targetHost str
 
 func relayTCP(ctx context.Context, client net.Conn, targetHost string, targetPort int) {
 	defer client.Close()
-	upstream, err := net.Dial("tcp", fmt.Sprintf("%s:%d", targetHost, targetPort))
+	upstream, err := net.Dial("tcp", net.JoinHostPort(targetHost, strconv.Itoa(targetPort)))
 	if err != nil {
 		return
 	}

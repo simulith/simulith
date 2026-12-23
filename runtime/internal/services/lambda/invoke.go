@@ -415,7 +415,7 @@ func (h *Handler) runInvoke(ctx context.Context, runner CommandRunner, fn state.
 			bootstrapName = "_simulith_invoke.js"
 			bootstrapBody = nodeBootstrap
 		case "python":
-			cmdName, err = runner.LookPath("python3")
+			cmdName, err = lookPythonExecutable(runner)
 			if err != nil {
 				return nil, &invalidParamError{msg: "python3 runtime not available on PATH"}
 			}

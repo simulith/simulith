@@ -148,14 +148,13 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 	}
 	type result struct {
 		XMLName xml.Name `xml:"ListAllMyBucketsResult"`
-		xmlns   string   `xml:"xmlns,attr"`
 		Owner   owner    `xml:"Owner"`
 		Buckets struct {
 			Bucket []bucketEntry `xml:"Bucket"`
 		} `xml:"Buckets"`
 	}
 
-	payload := result{xmlns: xmlNamespace}
+	payload := result{}
 	payload.Owner = owner{ID: h.OwnerID, DisplayName: defaultDisplayName}
 	for _, b := range buckets {
 		payload.Buckets.Bucket = append(payload.Buckets.Bucket, bucketEntry{

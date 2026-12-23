@@ -164,6 +164,9 @@ func RegisterRoutes(mux *http.ServeMux, cfg config.Runtime, logger *slog.Logger)
 	stopSchedule := eventBridgeHandler.StartSchedulePoller(pollerCtx, logger)
 	awsHandler, err := protocol.NewAWSJSONHandler(logger, cfg.Auth, ddb, sqsHandler, ssmHandler)
 	if err != nil {
+		stopSchedule()
+		stopESM()
+		stopPoller()
 		_ = store.Close()
 		return nil, err
 	}
@@ -178,6 +181,9 @@ func RegisterRoutes(mux *http.ServeMux, cfg config.Runtime, logger *slog.Logger)
 	awsHandler.CostExplorer = costexplorer.NewHandler(store, cfg.Auth.Region)
 	queryHandler, err := protocol.NewAWSQueryHandler(logger, cfg.Auth, sqsHandler, sesHandler, ec2Handler, iamHandler)
 	if err != nil {
+		stopSchedule()
+		stopESM()
+		stopPoller()
 		_ = store.Close()
 		return nil, err
 	}
