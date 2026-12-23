@@ -24,6 +24,8 @@ First public source release in [simulith/simulith](https://github.com/simulith/s
 
 ### Fixed
 
+- **S3 (native Windows):** Percent-encode unsafe object-key path segments on disk (including `%`) so Serverless deployment artifacts with ISO-8601 colons in keys no longer fail with `failed to put object`; legacy disk paths are not used when that would collide with another key (for example `a:b` vs literal `a%3Ab`).
+- **Serverless example:** `hello-serverless` postinstall installs `serverless-simulith` plugin deps; README clarifies plugin activation requires an explicit Simulith signal (`AWS_ENDPOINT_URL`, `SIMULITH=1`, or `AWS_PROFILE=simulith`), not `custom.simulith.endpoint` alone.
 - Runtime passes `go vet` cleanly; CI runs `go vet` on the runtime module.
 - Lambda **python3** invoke on Windows tries `python` when `python3` is not on `PATH`.
 - Release workflow rehearsals on branch refs (no `v*` tag): GoReleaser snapshot builds and Docker smoke tests without writing registry build-cache manifests.
