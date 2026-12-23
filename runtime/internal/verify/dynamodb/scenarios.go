@@ -47,6 +47,7 @@ var extendedScenarios = []scenario{
 	{name: "transact-write-get-items", run: scenarioTransactWriteGetItems},
 	{name: "projection-expression", run: scenarioProjectionExpression},
 	{name: "update-expression-add-delete", run: scenarioUpdateExpressionAddDelete},
+	{name: "update-expression-if-not-exists", run: scenarioUpdateExpressionIfNotExists},
 	{name: "query-scan-1mb-pagination", run: scenarioQueryScan1MBPagination},
 	{name: "parallel-scan", run: scenarioParallelScan},
 	{name: "streams", run: scenarioStreams},
@@ -1069,6 +1070,43 @@ func scenarioProjectionExpression(env *env) error {
 		return fmt.Errorf("aws query projection: %w", err)
 	}
 	return compareOutputs(awsQuery, simQuery)
+}
+
+func scenarioUpdateExpressionIfNotExists(env *env) error {
+	table := env.tableName("update-if-not-exists")
+	defer env.cleanupSim(table)
+	defer env.cleanupAWS(table)
+
+	if err := setupHashTable(env, table, "Id"); err != nil {
+		return err
+	}
+	if err := putItemBoth(env, table, map[string]types.AttributeValue{
+		"Id":       &types.AttributeValueMemberS{Value: "1"},
+		"SrcNum": &types.AttributeValueMemberN{Value: "5"},
+	}); err != nil {
+		return err
+	}
+
+	input := &dynamodb.UpdateItemInput{
+		TableName: aws.String(table),
+		Key: map[string]types.AttributeValue{
+			"Id": &types.AttributeValueMemberS{Value: "1"},
+		},
+		UpdateExpression: aws.String("SET #n = if_not_exists(#n, :def), #copy = if_not_exists(#src, :zero), #sum = if_not_exists(#sum, :zero) + :inc"),
+		ExpressionAttributeNames: map[string]string{
+			"#n":    "Name",
+			"#src":  "SrcNum",
+			"#copy": "CopyNum",
+			"#sum":  "Sum",
+		},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":def":  &types.AttributeValueMemberS{Value: "unnamed"},
+			":zero": &types.AttributeValueMemberN{Value: "0"},
+			":inc":  &types.AttributeValueMemberN{Value: "3"},
+		},
+		ReturnValues: types.ReturnValueAllNew,
+	}
+	return runAndCompare(env, input, updateBoth)
 }
 
 func scenarioUpdateExpressionAddDelete(env *env) error {
