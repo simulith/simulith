@@ -26,6 +26,8 @@ type deleteAssignment struct {
 
 var updateActionKeywords = []string{"SET", "REMOVE", "ADD", "DELETE"}
 
+const ifNotExistsFn = "if_not_exists"
+
 func applyUpdateExpression(
 	expr string,
 	ctx expressionContext,
@@ -37,6 +39,7 @@ func applyUpdateExpression(
 		return fmt.Errorf("UpdateExpression is required")
 	}
 
+	evalBase := cloneAttrMap(attrs)
 	remaining := expr
 	for strings.TrimSpace(remaining) != "" {
 		trimmed := strings.TrimSpace(remaining)
@@ -48,7 +51,7 @@ func applyUpdateExpression(
 			if err != nil {
 				return err
 			}
-			assignments, err := parseSetAssignments(chunk, ctx)
+			assignments, err := parseSetAssignments(chunk, ctx, evalBase)
 			if err != nil {
 				return err
 			}
@@ -138,8 +141,8 @@ func takeUpdateActionChunk(body string) (chunk, rest string, err error) {
 	return strings.TrimSpace(body[:idx]), strings.TrimSpace(body[idx:]), nil
 }
 
-func parseSetAssignments(chunk string, ctx expressionContext) ([]setAssignment, error) {
-	parts := strings.Split(chunk, ",")
+func parseSetAssignments(chunk string, ctx expressionContext, attrs map[string]json.RawMessage) ([]setAssignment, error) {
+	parts := splitTopLevelCommas(chunk)
 	out := make([]setAssignment, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
@@ -150,11 +153,15 @@ func parseSetAssignments(chunk string, ctx expressionContext) ([]setAssignment, 
 		if eq <= 0 {
 			return nil, fmt.Errorf("invalid SET assignment %q", part)
 		}
-		attr, err := ctx.resolveAttr(strings.TrimSpace(part[:eq]))
+		lhsToken := strings.TrimSpace(part[:eq])
+		if err := validateDocumentPathToken(lhsToken, ctx); err != nil {
+			return nil, err
+		}
+		attr, err := ctx.resolveAttr(lhsToken)
 		if err != nil {
 			return nil, err
 		}
-		val, err := ctx.resolveValue(strings.TrimSpace(part[eq+1:]))
+		val, err := evaluateSetExpression(strings.TrimSpace(part[eq+1:]), ctx, attrs)
 		if err != nil {
 			return nil, err
 		}
@@ -164,6 +171,436 @@ func parseSetAssignments(chunk string, ctx expressionContext) ([]setAssignment, 
 		return nil, fmt.Errorf("SET clause requires at least one assignment")
 	}
 	return out, nil
+}
+
+func splitTopLevelCommas(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	var parts []string
+	depth := 0
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				parts = append(parts, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	parts = append(parts, strings.TrimSpace(s[start:]))
+	return parts
+}
+
+func evaluateSetExpression(expr string, ctx expressionContext, attrs map[string]json.RawMessage) (json.RawMessage, error) {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return nil, fmt.Errorf("invalid SET assignment")
+	}
+	if err := validateSetExpression(expr, ctx); err != nil {
+		return nil, err
+	}
+	value, rest, err := parseSetAdditive(expr, ctx, attrs)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(rest) != "" {
+		return nil, fmt.Errorf("invalid SET assignment %q", expr)
+	}
+	return value, nil
+}
+
+func parseSetAdditive(expr string, ctx expressionContext, attrs map[string]json.RawMessage) (json.RawMessage, string, error) {
+	left, rest, err := parseSetFactor(expr, ctx, attrs)
+	if err != nil {
+		return nil, "", err
+	}
+	for {
+		rest = strings.TrimSpace(rest)
+		if rest == "" {
+			return left, "", nil
+		}
+		var op rune
+		switch {
+		case strings.HasPrefix(rest, "+"):
+			op = '+'
+			rest = strings.TrimSpace(rest[1:])
+		case strings.HasPrefix(rest, "-"):
+			op = '-'
+			rest = strings.TrimSpace(rest[1:])
+		default:
+			return left, rest, nil
+		}
+		right, after, err := parseSetFactor(rest, ctx, attrs)
+		if err != nil {
+			return nil, "", err
+		}
+		left, err = combineSetNumbers(left, right, op)
+		if err != nil {
+			return nil, "", err
+		}
+		rest = after
+	}
+}
+
+func parseSetFactor(expr string, ctx expressionContext, attrs map[string]json.RawMessage) (json.RawMessage, string, error) {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return nil, "", fmt.Errorf("invalid SET assignment")
+	}
+	if err := rejectAlternateIfNotExistsCasing(expr); err != nil {
+		return nil, "", err
+	}
+	if strings.HasPrefix(expr, ifNotExistsFn) {
+		inner, rest, err := parseIfNotExistsCall(expr)
+		if err != nil {
+			return nil, "", err
+		}
+		val, err := evalIfNotExists(inner, ctx, attrs)
+		if err != nil {
+			return nil, "", err
+		}
+		return val, strings.TrimSpace(rest), nil
+	}
+	if looksLikeIfNotExistsTypo(expr) {
+		return nil, "", invalidIfNotExistsFunctionName(expr)
+	}
+	token, rest := readSetOperandToken(expr)
+	if token == "" {
+		return nil, "", fmt.Errorf("invalid SET assignment")
+	}
+	if strings.HasPrefix(token, ":") {
+		val, err := ctx.resolveValueUpdate(token)
+		if err != nil {
+			return nil, "", err
+		}
+		return val, strings.TrimSpace(rest), nil
+	}
+	attr, err := ctx.resolveAttr(token)
+	if err != nil {
+		return nil, "", err
+	}
+	raw, ok := attrs[attr]
+	if !ok {
+		return nil, "", fmt.Errorf("The provided expression refers to an attribute that does not exist in the item")
+	}
+	return append(json.RawMessage(nil), raw...), strings.TrimSpace(rest), nil
+}
+
+func parseIfNotExistsCall(expr string) (inner, rest string, err error) {
+	if !isIfNotExistsCall(expr) {
+		if looksLikeIfNotExistsTypo(expr) {
+			return "", "", invalidIfNotExistsFunctionName(expr)
+		}
+		return "", "", fmt.Errorf("invalid SET assignment")
+	}
+	open := strings.Index(expr, "(")
+	inner, after, ok := extractParenthesesContent(expr[open:])
+	if !ok {
+		return "", "", fmt.Errorf("invalid SET assignment")
+	}
+	return inner, strings.TrimSpace(after), nil
+}
+
+func extractParenthesesContent(s string) (inner, rest string, ok bool) {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "(") {
+		return "", "", false
+	}
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return strings.TrimSpace(s[1:i]), strings.TrimSpace(s[i+1:]), true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func evalIfNotExists(args string, ctx expressionContext, attrs map[string]json.RawMessage) (json.RawMessage, error) {
+	parts := splitTopLevelCommas(args)
+	argCount := len(parts)
+	if argCount == 1 && strings.TrimSpace(parts[0]) == "" {
+		argCount = 0
+	}
+	if argCount != 2 {
+		return nil, invalidUpdateExpression(fmt.Sprintf("Incorrect number of operands for operator or function; operator or function: if_not_exists, number of operands: %d", argCount))
+	}
+	pathToken := strings.TrimSpace(parts[0])
+	if strings.HasPrefix(pathToken, ":") {
+		return nil, invalidUpdateExpression("Operator or function requires a document path; operator or function: if_not_exists")
+	}
+	if strings.HasPrefix(pathToken, ifNotExistsFn) || strings.Contains(pathToken, "+") || strings.Contains(pathToken, "-") {
+		return nil, invalidUpdateExpression("Operator or function requires a document path; operator or function: if_not_exists")
+	}
+	if err := validateDocumentPathToken(pathToken, ctx); err != nil {
+		return nil, err
+	}
+	attrName, err := ctx.resolveAttr(pathToken)
+	if err != nil {
+		return nil, err
+	}
+	if raw, ok := attrs[attrName]; ok {
+		return append(json.RawMessage(nil), raw...), nil
+	}
+	return evaluateSetExpression(parts[1], ctx, attrs)
+}
+
+func validateSetExpression(expr string, ctx expressionContext) error {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return fmt.Errorf("invalid SET assignment")
+	}
+	return validateSetAdditive(expr, ctx)
+}
+
+func validateSetAdditive(expr string, ctx expressionContext) error {
+	rest, err := advanceSetFactorSyntax(expr, ctx)
+	if err != nil {
+		return err
+	}
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return nil
+	}
+	if !strings.HasPrefix(rest, "+") && !strings.HasPrefix(rest, "-") {
+		return syntaxUpdateExpressionError("+", nearContext(expr, rest))
+	}
+	rest = strings.TrimSpace(rest[1:])
+	rest, err = advanceSetFactorSyntax(rest, ctx)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(rest) != "" {
+		token := "+"
+		if idx := strings.IndexAny(rest, "+-"); idx >= 0 {
+			token = rest[idx : idx+1]
+		}
+		return syntaxUpdateExpressionError(token, nearContext(expr, rest))
+	}
+	return nil
+}
+
+func advanceSetFactorSyntax(expr string, ctx expressionContext) (string, error) {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return "", fmt.Errorf("invalid SET assignment")
+	}
+	if err := rejectAlternateIfNotExistsCasing(expr); err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(expr, ifNotExistsFn) {
+		if !isIfNotExistsCall(expr) {
+			if looksLikeIfNotExistsTypo(expr) {
+				return "", invalidIfNotExistsFunctionName(expr)
+			}
+			return "", fmt.Errorf("invalid SET assignment")
+		}
+		open := strings.Index(expr, "(")
+		inner, after, ok := extractParenthesesContent(expr[open:])
+		if !ok {
+			return "", fmt.Errorf("invalid SET assignment")
+		}
+		if err := validateIfNotExists(inner, ctx); err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(after), nil
+	}
+	if looksLikeIfNotExistsTypo(expr) {
+		return "", invalidIfNotExistsFunctionName(expr)
+	}
+	token, rest := readSetOperandToken(expr)
+	if token == "" {
+		return "", fmt.Errorf("invalid SET assignment")
+	}
+	if strings.HasPrefix(token, ":") {
+		if _, err := ctx.resolveValueUpdate(token); err != nil {
+			return "", err
+		}
+	} else if err := validateDocumentPathToken(token, ctx); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(rest), nil
+}
+
+func validateIfNotExists(args string, ctx expressionContext) error {
+	parts := splitTopLevelCommas(args)
+	argCount := len(parts)
+	if argCount == 1 && strings.TrimSpace(parts[0]) == "" {
+		argCount = 0
+	}
+	if argCount != 2 {
+		return invalidUpdateExpression(fmt.Sprintf("Incorrect number of operands for operator or function; operator or function: if_not_exists, number of operands: %d", argCount))
+	}
+	pathToken := strings.TrimSpace(parts[0])
+	if strings.HasPrefix(pathToken, ":") {
+		return invalidUpdateExpression("Operator or function requires a document path; operator or function: if_not_exists")
+	}
+	if strings.HasPrefix(pathToken, ifNotExistsFn) || strings.Contains(pathToken, "+") || strings.Contains(pathToken, "-") {
+		return invalidUpdateExpression("Operator or function requires a document path; operator or function: if_not_exists")
+	}
+	if err := validateDocumentPathToken(pathToken, ctx); err != nil {
+		return err
+	}
+	return validateSetExpression(parts[1], ctx)
+}
+
+func rejectAlternateIfNotExistsCasing(expr string) error {
+	lower := strings.ToLower(expr)
+	if !strings.HasPrefix(lower, ifNotExistsFn) || strings.HasPrefix(expr, ifNotExistsFn) {
+		return nil
+	}
+	end := len(expr)
+	if i := strings.Index(expr, "("); i >= 0 {
+		end = i
+	}
+	fn := strings.TrimSpace(expr[:end])
+	if fn == "" {
+		fn = ifNotExistsFn
+	}
+	return invalidUpdateExpression(fmt.Sprintf("Invalid function name; function: %s", fn))
+}
+
+func isIfNotExistsCall(expr string) bool {
+	if !strings.HasPrefix(expr, ifNotExistsFn) {
+		return false
+	}
+	rest := expr[len(ifNotExistsFn):]
+	rest = strings.TrimLeft(rest, " \t")
+	return strings.HasPrefix(rest, "(")
+}
+
+func looksLikeIfNotExistsTypo(expr string) bool {
+	if !strings.HasPrefix(expr, ifNotExistsFn) {
+		return false
+	}
+	return !isIfNotExistsCall(expr)
+}
+
+func invalidIfNotExistsFunctionName(expr string) error {
+	end := len(expr)
+	if i := strings.Index(expr, "("); i >= 0 {
+		end = i
+	}
+	fn := strings.TrimSpace(expr[:end])
+	if fn == "" {
+		fn = ifNotExistsFn
+	}
+	return invalidUpdateExpression(fmt.Sprintf("Invalid function name; function: %s", fn))
+}
+
+func validateDocumentPathToken(token string, ctx expressionContext) error {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return errInvalidDocumentPathForUpdate()
+	}
+	if strings.ContainsAny(token, ".[]()") {
+		return errInvalidDocumentPathForUpdate()
+	}
+	if strings.HasPrefix(token, ":") {
+		return errInvalidDocumentPathForUpdate()
+	}
+	if strings.HasPrefix(token, ifNotExistsFn) {
+		return errInvalidDocumentPathForUpdate()
+	}
+	if _, err := ctx.resolveAttr(token); err != nil {
+		return err
+	}
+	return nil
+}
+
+func errInvalidDocumentPathForUpdate() error {
+	return fmt.Errorf("The document path provided in the update expression is invalid for update")
+}
+
+func invalidUpdateExpression(msg string) error {
+	if strings.HasPrefix(msg, "Invalid UpdateExpression: ") {
+		return fmt.Errorf("%s", msg)
+	}
+	return fmt.Errorf("Invalid UpdateExpression: %s", msg)
+}
+
+func syntaxUpdateExpressionError(token, near string) error {
+	if near == "" {
+		return invalidUpdateExpression(fmt.Sprintf("Syntax error; token: %q", token))
+	}
+	return invalidUpdateExpression(fmt.Sprintf("Syntax error; token: %q, near: %q", token, near))
+}
+
+func nearContext(_ string, rest string) string {
+	rest = strings.TrimSpace(rest)
+	if len(rest) > 24 {
+		return rest[:24]
+	}
+	return rest
+}
+
+func readSetOperandToken(expr string) (token, rest string) {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return "", ""
+	}
+	end := 0
+	for end < len(expr) && expr[end] != ' ' && expr[end] != '+' && expr[end] != '-' && expr[end] != ')' {
+		end++
+	}
+	return expr[:end], expr[end:]
+}
+
+func combineSetNumbers(left, right json.RawMessage, op rune) (json.RawMessage, error) {
+	leftType, err := attributeWireType(left)
+	if err != nil || leftType != "N" {
+		return nil, fmt.Errorf("An operand in the update expression has an incorrect data type")
+	}
+	rightType, err := attributeWireType(right)
+	if err != nil || rightType != "N" {
+		return nil, fmt.Errorf("An operand in the update expression has an incorrect data type")
+	}
+	switch op {
+	case '+':
+		return addNumberAttributes(left, right)
+	case '-':
+		return subtractNumberAttributes(left, right)
+	default:
+		return nil, fmt.Errorf("An operand in the update expression has an incorrect data type")
+	}
+}
+
+func subtractNumberAttributes(existing, delta json.RawMessage) (json.RawMessage, error) {
+	base, err := numberAttributeValue(existing)
+	if err != nil {
+		return nil, fmt.Errorf("An operand in the update expression has an incorrect data type")
+	}
+	d, err := numberAttributeValue(delta)
+	if err != nil {
+		return nil, fmt.Errorf("An operand in the update expression has an incorrect data type")
+	}
+	diff := new(big.Rat).Sub(base, d)
+	return marshalNumberAttribute(diff), nil
+}
+
+func (c expressionContext) resolveValueUpdate(token string) (json.RawMessage, error) {
+	val, err := c.resolveValue(token)
+	if err != nil {
+		if strings.Contains(err.Error(), "undefined ExpressionAttributeValue") {
+			return nil, invalidUpdateExpression(fmt.Sprintf("An expression attribute value used in expression is not defined; attribute value: %s", token))
+		}
+		return nil, err
+	}
+	return val, nil
 }
 
 func parsePathValueAssignments(chunk string, ctx expressionContext, action string) ([]pathValueAssignment, error) {
@@ -359,13 +796,27 @@ func addNumberAttributes(existing, delta json.RawMessage) (json.RawMessage, erro
 }
 
 func marshalNumberAttribute(n *big.Rat) json.RawMessage {
-	s := n.FloatString(6)
-	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
-	if s == "" || s == "-0" {
-		s = "0"
-	}
+	s := formatRatAsNumber(n)
 	raw, _ := json.Marshal(map[string]string{"N": s})
 	return raw
+}
+
+func formatRatAsNumber(n *big.Rat) string {
+	if n == nil || n.Sign() == 0 {
+		return "0"
+	}
+	if n.IsInt() {
+		return n.Num().String()
+	}
+	s := n.FloatString(38)
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(s, "0")
+		s = strings.TrimRight(s, ".")
+	}
+	if s == "" || s == "-0" {
+		return "0"
+	}
+	return s
 }
 
 func mergeSetAttributes(existing, delta json.RawMessage) (json.RawMessage, error) {

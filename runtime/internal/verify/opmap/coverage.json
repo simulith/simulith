@@ -52,7 +52,9 @@
         ],
         "UpdateItem": [
           "update-item",
-          "update-expression-add-delete"
+          "update-expression-add-delete",
+          "update-expression-if-not-exists",
+          "update-expression-if-not-exists-invalid"
         ],
         "DeleteItem": [
           "delete-item"

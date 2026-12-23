@@ -47,6 +47,8 @@ var extendedScenarios = []scenario{
 	{name: "transact-write-get-items", run: scenarioTransactWriteGetItems},
 	{name: "projection-expression", run: scenarioProjectionExpression},
 	{name: "update-expression-add-delete", run: scenarioUpdateExpressionAddDelete},
+	{name: "update-expression-if-not-exists", run: scenarioUpdateExpressionIfNotExists},
+	{name: "update-expression-if-not-exists-invalid", run: scenarioUpdateExpressionIfNotExistsInvalid},
 	{name: "query-scan-1mb-pagination", run: scenarioQueryScan1MBPagination},
 	{name: "parallel-scan", run: scenarioParallelScan},
 	{name: "streams", run: scenarioStreams},
@@ -1069,6 +1071,93 @@ func scenarioProjectionExpression(env *env) error {
 		return fmt.Errorf("aws query projection: %w", err)
 	}
 	return compareOutputs(awsQuery, simQuery)
+}
+
+func scenarioUpdateExpressionIfNotExists(env *env) error {
+	table := env.tableName("update-if-not-exists")
+	defer env.cleanupSim(table)
+	defer env.cleanupAWS(table)
+
+	if err := setupHashTable(env, table, "Id"); err != nil {
+		return err
+	}
+	if err := putItemBoth(env, table, map[string]types.AttributeValue{
+		"Id":     &types.AttributeValueMemberS{Value: "1"},
+		"SrcNum": &types.AttributeValueMemberN{Value: "5"},
+		"Sum":    &types.AttributeValueMemberN{Value: "10"},
+		"DecVal": &types.AttributeValueMemberN{Value: "8"},
+		"Tmp":    &types.AttributeValueMemberS{Value: "drop"},
+		"Gone":   &types.AttributeValueMemberS{Value: "still"},
+	}); err != nil {
+		return err
+	}
+
+	input := &dynamodb.UpdateItemInput{
+		TableName: aws.String(table),
+		Key: map[string]types.AttributeValue{
+			"Id": &types.AttributeValueMemberS{Value: "1"},
+		},
+		UpdateExpression: aws.String("REMOVE #tmp SET #n = if_not_exists(#n, :def), #copy = #src, #sum = #sum + :inc, #dec = #dec - :one, #prev = if_not_exists(#gone, :z)"),
+		ExpressionAttributeNames: map[string]string{
+			"#n":    "Name",
+			"#src":  "SrcNum",
+			"#copy": "CopyNum",
+			"#sum":  "Sum",
+			"#dec":  "DecVal",
+			"#tmp":  "Tmp",
+			"#gone": "Gone",
+			"#prev": "PrevVal",
+		},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":def":  &types.AttributeValueMemberS{Value: "unnamed"},
+			":inc":  &types.AttributeValueMemberN{Value: "3"},
+			":one":  &types.AttributeValueMemberN{Value: "1"},
+			":z":    &types.AttributeValueMemberS{Value: "missing"},
+		},
+		ReturnValues: types.ReturnValueAllNew,
+	}
+	return runAndCompare(env, input, updateBoth)
+}
+
+func scenarioUpdateExpressionIfNotExistsInvalid(env *env) error {
+	table := env.tableName("update-ifne-invalid")
+	defer env.cleanupSim(table)
+	defer env.cleanupAWS(table)
+
+	if err := setupHashTable(env, table, "Id"); err != nil {
+		return err
+	}
+	if err := putItemBoth(env, table, map[string]types.AttributeValue{
+		"Id": &types.AttributeValueMemberS{Value: "1"},
+		"a":  &types.AttributeValueMemberS{Value: "x"},
+	}); err != nil {
+		return err
+	}
+
+	input := &dynamodb.UpdateItemInput{
+		TableName: aws.String(table),
+		Key: map[string]types.AttributeValue{
+			"Id": &types.AttributeValueMemberS{Value: "1"},
+		},
+		UpdateExpression: aws.String("SET x = :a + :b + :c"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":a": &types.AttributeValueMemberN{Value: "1"},
+			":b": &types.AttributeValueMemberN{Value: "2"},
+			":c": &types.AttributeValueMemberN{Value: "3"},
+		},
+	}
+	_, simErr := env.sim.UpdateItem(env.ctx, input)
+	if err := requireAPICode(simErr, "ValidationException"); err != nil {
+		return fmt.Errorf("simulith: %w", err)
+	}
+	if env.skipAWS {
+		return nil
+	}
+	_, awsErr := env.aws.UpdateItem(env.ctx, input)
+	if err := requireAPICode(awsErr, "ValidationException"); err != nil {
+		return fmt.Errorf("aws: %w", err)
+	}
+	return nil
 }
 
 func scenarioUpdateExpressionAddDelete(env *env) error {

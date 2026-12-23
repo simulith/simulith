@@ -14,8 +14,8 @@ Last updated: 2026-12-07 (EC2 Session Manager plugin + verify; CLI example).
 | --- | --- |
 | Services in matrix | 24 (DynamoDB, SQS, SSM, S3, Lambda, API Gateway, Secrets Manager, Cognito, SES, SNS, EventBridge, CloudWatch Logs, CloudWatch Metrics, VPC, Auto Scaling (EC2 capacity), RDS, IAM, KMS, Route 53, ACM, CloudFront, CloudFormation, EBS, Cost Explorer estimate) |
 | Operations **available** locally | 262 |
-| Default verify scenarios | DynamoDB 6 (+14 extended), SQS 13, SSM 10, S3 10, Lambda 10, API Gateway 5, Secrets Manager 3, Cognito 5, SES 2, SNS 2, EventBridge 5, CloudWatch Logs 7, CloudWatch Metrics 3, CloudWatch Dashboards 3, RDS 2, VPC 5, IAM 5, KMS 2, Route 53 3, ACM 3, CloudFront 5, CloudFormation 3 |
-| DynamoDB extended verify scenarios | 14 (`--filter extended`) |
+| Default verify scenarios | DynamoDB 6 (+16 extended), SQS 13, SSM 10, S3 10, Lambda 10, API Gateway 5, Secrets Manager 3, Cognito 5, SES 2, SNS 2, EventBridge 5, CloudWatch Logs 7, CloudWatch Metrics 3, CloudWatch Dashboards 3, RDS 2, VPC 5, IAM 5, KMS 2, Route 53 3, ACM 3, CloudFront 5, CloudFormation 3 |
+| DynamoDB extended verify scenarios | 16 (`--filter extended`) |
 
 Run verification: [`compatibility.md`](compatibility.md).
 
@@ -45,7 +45,7 @@ On rows marked **available** these three values are the only ones allowed. `runt
 
 ## DynamoDB
 
-Guide: [dynamodb.md](dynamodb.md) · Verify: `simulith verify dynamodb` (7 default + 14 extended)
+Guide: [dynamodb.md](dynamodb.md) · Verify: `simulith verify dynamodb` (7 default + 16 extended)
 
 | Operation | API status | Verify | Notes |
 | --- | --- | --- | --- |
@@ -60,7 +60,7 @@ Guide: [dynamodb.md](dynamodb.md) · Verify: `simulith verify dynamodb` (7 defau
 | Query (base table) | available | yes (`query`); extended (`projection-expression`, `query-scan-1mb-pagination`) | KeyCondition supported subset; 1 MB page cap |
 | Query (GSI / LSI) | available | extended (`query-gsi`) | Requires `IndexName` |
 | Scan | available | yes (`scan`); extended (`projection-expression`, `query-scan-1mb-pagination`, `parallel-scan`) | Parallel `Segment`/`TotalSegments` |
-| UpdateItem | available | yes (`update-item`); extended (`update-expression-add-delete`) | ADD/DELETE on numbers and sets |
+| UpdateItem | available | yes (`update-item`); extended (`update-expression-add-delete`, `update-expression-if-not-exists`, `update-expression-if-not-exists-invalid`) | ADD/DELETE on numbers and sets; `if_not_exists` in SET |
 | DeleteItem | available | yes (`delete-item`) | |
 | DeleteTable | available | extended (`delete-table`) | Also used by verify cleanup |
 | ListTables | available | extended (`list-tables`) | |
@@ -555,7 +555,7 @@ Quick reference — full runbook in [compatibility.md](compatibility.md).
 
 | Service | Default scenarios | Extended (DynamoDB only) |
 | --- | --- | --- |
-| DynamoDB | `create-describe-table`, `put-get-item`, `query`, `scan`, `update-item`, `delete-item`, `missing-table` | `list-tables`, `delete-table`, `query-gsi`, `conditional-put`, `update-table`, `table-tags`, `batch-write-item`, `batch-get-item`, `transact-write-get-items`, `projection-expression`, `update-expression-add-delete`, `query-scan-1mb-pagination`, `parallel-scan`, `streams` |
+| DynamoDB | `create-describe-table`, `put-get-item`, `query`, `scan`, `update-item`, `delete-item`, `missing-table` | `list-tables`, `delete-table`, `query-gsi`, `conditional-put`, `update-table`, `table-tags`, `batch-write-item`, `batch-get-item`, `transact-write-get-items`, `projection-expression`, `update-expression-add-delete`, `update-expression-if-not-exists`, `update-expression-if-not-exists-invalid`, `query-scan-1mb-pagination`, `parallel-scan`, `streams` |
 | SQS | `create-get-queue-url`, `send-receive-delete`, `get-queue-attributes`, `list-queues`, `delete-queue`, `set-queue-attributes`, `send-message-batch`, `delete-message-batch`, `purge-queue`, `change-message-visibility`, `fifo-send-receive-dedup`, `dlq-redrive`, `queue-tags`, `missing-queue` | — |
 | SSM | `put-get-parameter`, `put-overwrite`, `get-parameters-batch`, `get-parameters-by-path`, `delete-parameter`, `delete-parameters`, `describe-parameters`, `secure-string`, `parameter-tags`, `parameter-tier`, `missing-parameter` | — |
 | S3 | `create-list-delete-bucket`, `put-get-object`, `head-object`, `delete-object`, `list-objects-v2-prefix`, `object-round-trip`, `bucket-state-config`, `list-object-versions`, `copy-delete-multipart`, `notifications-list-objects-v1`, `missing-bucket` | — |

@@ -108,6 +108,8 @@ Four additional scenarios cover admin APIs, GSI Query, conditional writes, batch
 | `transact-write-get-items` | TransactWriteItems + TransactGetItems |
 | `projection-expression` | GetItem + Query with ProjectionExpression |
 | `update-expression-add-delete` | UpdateItem ADD number + DELETE set elements |
+| `update-expression-if-not-exists` | UpdateItem SET `if_not_exists` with increment/subtract, cross-clause snapshot, REMOVE combo |
+| `update-expression-if-not-exists-invalid` | UpdateItem rejects chained `+` in SET arithmetic |
 | `query-scan-1mb-pagination` | Scan with ~1 MB page boundary |
 | `parallel-scan` | Scan with Segment / TotalSegments |
 

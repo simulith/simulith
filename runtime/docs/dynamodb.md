@@ -68,14 +68,16 @@ Not supported yet: nested document paths in ProjectionExpression, full expressio
 - Empty account → `"TableNames":[]`
 
 ## UpdateItem / DeleteItem
-- **UpdateExpression**: `SET`, `REMOVE`, **`ADD`**, **`DELETE`**; `#names` and `:values` supported
+- **UpdateExpression**: `SET`, `REMOVE`, **`ADD`**, **`DELETE`**; `#names` and `:values` supported; `SET` supports top-level attribute paths only (`#name` or a plain identifier), `if_not_exists(path, operand)` with a single number `+` or `-` pair (not chained), evaluated against the item as it was before the update expression runs
 - **ConditionExpression** (UpdateItem, DeleteItem, PutItem): `attribute_exists`, `attribute_not_exists`, scalar comparisons, `AND`
 - **UpdateItem upsert**: creates item when key missing (unless condition prevents)
 - **DeleteItem**: idempotent when item absent (no condition)
 - **ReturnValues**: `NONE` (default), `ALL_NEW`, `ALL_OLD` on UpdateItem/DeleteItem
 - Condition failure → `ConditionalCheckFailedException`
 
-Not supported yet: `if_not_exists`, legacy `AttributeUpdates`/`Expected`, ReturnValues `UPDATED_*`.
+Not supported yet: legacy `AttributeUpdates`/`Expected`, ReturnValues `UPDATED_*`, nested document paths in update expressions, `list_append`, chained `+`/`-` arithmetic (more than two operands).
+
+**TransactWriteItems** invalid update expressions return `ValidationException` (same as AWS), not `TransactionCanceledException`.
 
 ## BatchWriteItem
 - **RequestItems** — map of table name or ARN → up to **25** total `PutRequest` / `DeleteRequest` entries across all tables
