@@ -43,3 +43,19 @@ func TestVerifyDefaultTimeouts(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyCostTimeoutDoesNotOverwriteServiceTimeout(t *testing.T) {
+	cli.ResetVerifyFlags()
+	if err := cli.ParseVerifySubcommandFlags("cost", []string{"--timeout", "1s"}); err != nil {
+		t.Fatalf("parse cost flags: %v", err)
+	}
+	if err := cli.ParseVerifySubcommandFlags("dynamodb", []string{}); err != nil {
+		t.Fatalf("parse dynamodb flags: %v", err)
+	}
+	if got := cli.VerifyBoundTimeout("cost"); got != time.Second {
+		t.Fatalf("cost timeout: got %v want 1s", got)
+	}
+	if got := cli.VerifyBoundTimeout("dynamodb"); got != 20*time.Minute {
+		t.Fatalf("dynamodb timeout after cost parse: got %v want 20m", got)
+	}
+}

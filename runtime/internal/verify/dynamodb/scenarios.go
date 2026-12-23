@@ -269,7 +269,7 @@ func (env *env) cleanupAWS(table string) {
 	if env.skipAWS || env.skipAWSCleanup || env.aws == nil {
 		return
 	}
-	if err := deleteTableAWS(env.ctx, env.aws, table); err != nil {
+	if err := deleteTableAWS(env.cleanupParentCtx(), env.aws, table); err != nil {
 		fmt.Fprintf(env.output, "  warn: could not delete AWS table %q: %v\n", table, err)
 		return
 	}
@@ -503,7 +503,7 @@ func scenarioDeleteTable(env *env) error {
 		return nil
 	}
 
-	if err := deleteTableAWS(env.ctx, env.aws, table); err != nil {
+	if err := deleteTableAWS(env.cleanupParentCtx(), env.aws, table); err != nil {
 		return fmt.Errorf("aws delete table: %w", err)
 	}
 	env.untrackAWSTable(table)
@@ -633,10 +633,13 @@ func setupGSITable(env *env, table, pkAttr string) error {
 	if env.skipAWS {
 		return nil
 	}
-	if err := createGSITableAWS(env.ctx, env.aws, table, pkAttr); err != nil {
+	if err := createGSITable(env.ctx, env.aws, table, pkAttr); err != nil {
 		return fmt.Errorf("aws create gsi table: %w", err)
 	}
 	env.registerAWSTable(table)
+	if err := waitTableActive(env.ctx, env.aws, table); err != nil {
+		return fmt.Errorf("aws wait gsi table: %w", err)
+	}
 	return nil
 }
 
@@ -1240,7 +1243,7 @@ func scenarioQueryScan1MBPagination(env *env) error {
 	}
 
 	blob := strings.Repeat("x", 380<<10)
-	for _, id := range []string{"1", "2"} {
+	for _, id := range []string{"1", "2", "3"} {
 		item := map[string]types.AttributeValue{
 			"Id":   &types.AttributeValueMemberS{Value: id},
 			"Data": &types.AttributeValueMemberS{Value: blob},
@@ -1251,9 +1254,20 @@ func scenarioQueryScan1MBPagination(env *env) error {
 	}
 
 	collectScanPages := func(client *dynamodb.Client, label string) ([]map[string]types.AttributeValue, error) {
+		page1, err := client.Scan(env.ctx, &dynamodb.ScanInput{
+			TableName: aws.String(table),
+			Limit:     aws.Int32(100),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s scan page 1: %w", label, err)
+		}
+		if page1.LastEvaluatedKey == nil {
+			return nil, fmt.Errorf("%s scan page 1: expected LastEvaluatedKey (pagination)", label)
+		}
 		var all []map[string]types.AttributeValue
-		var lek map[string]types.AttributeValue
-		for page := 1; ; page++ {
+		all = append(all, page1.Items...)
+		var lek map[string]types.AttributeValue = page1.LastEvaluatedKey
+		for page := 2; ; page++ {
 			out, err := client.Scan(env.ctx, &dynamodb.ScanInput{
 				TableName:         aws.String(table),
 				Limit:             aws.Int32(100),
@@ -1264,18 +1278,19 @@ func scenarioQueryScan1MBPagination(env *env) error {
 			}
 			all = append(all, out.Items...)
 			if out.LastEvaluatedKey == nil {
-				return all, nil
+				break
 			}
 			lek = out.LastEvaluatedKey
 		}
+		if len(all) != 3 {
+			return nil, fmt.Errorf("%s scan: expected 3 items across pages, got %d", label, len(all))
+		}
+		return all, nil
 	}
 
 	simItems, err := collectScanPages(env.sim, "simulith")
 	if err != nil {
 		return err
-	}
-	if len(simItems) != 2 {
-		return fmt.Errorf("simulith scan: expected 2 items across pages, got %d", len(simItems))
 	}
 
 	if env.skipAWS {

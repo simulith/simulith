@@ -14,6 +14,11 @@ import (
 
 const awsCleanupTimeout = 10 * time.Minute
 
+func isInstanceGone(err error) bool {
+	var api smithy.APIError
+	return errors.As(err, &api) && (api.ErrorCode() == "InvalidInstanceID.NotFound" || api.ErrorCode() == "InvalidInstanceID.Malformed")
+}
+
 func retryCleanup(ctx context.Context, fn func() error, gone, transient string) error {
 	for {
 		err := fn()
@@ -39,6 +44,45 @@ func retryCleanup(ctx context.Context, fn func() error, gone, transient string) 
 	}
 }
 
+func teardownSim(parent context.Context, client *awsec2.Client, instanceID, vpcID string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), awsCleanupTimeout)
+	defer cancel()
+	if instanceID != "" {
+		if _, err := client.TerminateInstances(ctx, &awsec2.TerminateInstancesInput{InstanceIds: []string{instanceID}}); err != nil && !isInstanceGone(err) {
+			return fmt.Errorf("terminate %s: %w", instanceID, err)
+		}
+		deadline := time.Now().Add(2 * time.Minute)
+		for time.Now().Before(deadline) {
+			desc, err := client.DescribeInstances(ctx, &awsec2.DescribeInstancesInput{InstanceIds: []string{instanceID}})
+			if err != nil {
+				return fmt.Errorf("describe instance %s after terminate: %w", instanceID, err)
+			}
+			inst := firstTerminatedInstance(desc)
+			if inst == nil {
+				break
+			}
+			state := string(inst.State.Name)
+			if state == "terminated" || state == "shutting-down" {
+				break
+			}
+			time.Sleep(2 * time.Second)
+		}
+	}
+	return deleteVPCAWS(ctx, client, vpcID)
+}
+
+func firstTerminatedInstance(out *awsec2.DescribeInstancesOutput) *types.Instance {
+	if out == nil {
+		return nil
+	}
+	for _, res := range out.Reservations {
+		for i := range res.Instances {
+			return &res.Instances[i]
+		}
+	}
+	return nil
+}
+
 func teardownAWS(parent context.Context, client *awsec2.Client, instanceID, vpcID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), awsCleanupTimeout)
 	defer cancel()
@@ -47,7 +91,7 @@ func teardownAWS(parent context.Context, client *awsec2.Client, instanceID, vpcI
 		if err := awsec2.NewInstanceExistsWaiter(client).Wait(ctx, ids, awsCleanupTimeout); err != nil {
 			return fmt.Errorf("wait instance %s visible: %w", instanceID, err)
 		}
-		if _, err := client.TerminateInstances(ctx, &awsec2.TerminateInstancesInput{InstanceIds: []string{instanceID}}); err != nil {
+		if _, err := client.TerminateInstances(ctx, &awsec2.TerminateInstancesInput{InstanceIds: []string{instanceID}}); err != nil && !isInstanceGone(err) {
 			return fmt.Errorf("terminate %s: %w", instanceID, err)
 		}
 		if err := awsec2.NewInstanceTerminatedWaiter(client).Wait(ctx, ids, awsCleanupTimeout); err != nil {

@@ -107,12 +107,10 @@ func scenarioEBSVolumeAttachLifecycle(env *env) error {
 		return fmt.Errorf("aws: %w", err)
 	}
 	defer awsStack.cleanup()
-	env.registerAWSInstance(awsStack.instanceID)
 
 	if err := env.ebsVolumeAttachLifecycle(env.aws, awsStack); err != nil {
 		return fmt.Errorf("aws: %w", err)
 	}
-	env.untrackAWSInstance(awsStack.instanceID)
 	return nil
 }
 
@@ -139,9 +137,15 @@ func (env *env) ebsVolumeAttachLifecycle(client *awsec2.Client, stack *instanceS
 	if volID == "" {
 		return fmt.Errorf("create volume: missing volume id")
 	}
+	if env.isAWSClient(client) {
+		env.registerAWSVolume(volID, "")
+	}
+	defer func() {
+		_ = env.cleanupAWSVolume(volID, stack.instanceID)
+	}()
 	volWait := &awsec2.DescribeVolumesInput{VolumeIds: []string{volID}}
 	if err := awsec2.NewVolumeAvailableWaiter(client).Wait(env.ctx, volWait, awsCleanupTimeout); err != nil {
-		_, _ = client.DeleteVolume(env.ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volID)})
+		_ = env.cleanupAWSVolume(volID, "")
 		return fmt.Errorf("wait volume available: %w", err)
 	}
 
@@ -151,16 +155,18 @@ func (env *env) ebsVolumeAttachLifecycle(client *awsec2.Client, stack *instanceS
 		Device:     aws.String("/dev/sdf"),
 	})
 	if err != nil {
-		_, _ = client.DeleteVolume(env.ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volID)})
+		_ = env.cleanupAWSVolume(volID, "")
 		return fmt.Errorf("attach volume: %w", err)
+	}
+	if env.isAWSClient(client) {
+		env.setAWSVolumeInstance(volID, stack.instanceID)
 	}
 
 	desc, err := client.DescribeVolumes(env.ctx, &awsec2.DescribeVolumesInput{
 		VolumeIds: []string{volID},
 	})
 	if err != nil {
-		_, _ = client.DetachVolume(env.ctx, &awsec2.DetachVolumeInput{VolumeId: aws.String(volID), InstanceId: aws.String(stack.instanceID)})
-		_, _ = client.DeleteVolume(env.ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volID)})
+		_ = env.cleanupAWSVolume(volID, stack.instanceID)
 		return fmt.Errorf("describe volumes: %w", err)
 	}
 	vol := firstVolume(desc)
@@ -183,7 +189,7 @@ func (env *env) ebsVolumeAttachLifecycle(client *awsec2.Client, stack *instanceS
 	if err := awsec2.NewVolumeAvailableWaiter(client).Wait(env.ctx, volWait, awsCleanupTimeout); err != nil {
 		return fmt.Errorf("wait volume after detach: %w", err)
 	}
-	if _, err := client.DeleteVolume(env.ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volID)}); err != nil {
+	if err := env.cleanupAWSVolume(volID, stack.instanceID); err != nil {
 		return fmt.Errorf("delete volume: %w", err)
 	}
 	return nil
@@ -282,7 +288,6 @@ func scenarioInstanceMetadataLifecycle(env *env) error {
 		return fmt.Errorf("aws: %w", err)
 	}
 	defer awsStack.cleanup()
-	env.registerAWSInstance(awsStack.instanceID)
 
 	simInst, err := env.describeOneInstance(env.sim, simStack.instanceID)
 	if err != nil {
@@ -311,7 +316,6 @@ func scenarioInstanceMetadataLifecycle(env *env) error {
 	if err := env.finishInstanceLifecycle(env.aws, awsStack.instanceID); err != nil {
 		return fmt.Errorf("aws terminate: %w", err)
 	}
-	env.untrackAWSInstance(awsStack.instanceID)
 	return nil
 }
 
@@ -334,9 +338,15 @@ func (env *env) launchInstance(client *awsec2.Client, ami, tag string) (*instanc
 		env.registerAWSVPC(vpcID)
 	}
 
+	az, err := env.pickSubnetAZ(client)
+	if err != nil {
+		env.teardownStack(client, "", vpcID)
+		return nil, err
+	}
 	subOut, err := client.CreateSubnet(env.ctx, &awsec2.CreateSubnetInput{
 		VpcId:             aws.String(vpcID),
 		CidrBlock:         aws.String(verifySubnetCIDR),
+		AvailabilityZone:  aws.String(az),
 		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeSubnet, tag),
 	})
 	if err != nil {
@@ -397,9 +407,18 @@ func (env *env) isAWSClient(client *awsec2.Client) bool {
 }
 
 func (env *env) teardownStack(client *awsec2.Client, instanceID, vpcID string) {
+	parent := env.cleanupParentCtx()
 	if env.isAWSClient(client) {
-		if err := teardownAWS(env.ctx, client, instanceID, vpcID); err != nil {
+		if err := teardownAWS(parent, client, instanceID, vpcID); err != nil {
 			fmt.Fprintf(env.output, "  warn: AWS teardown failed (instance=%s vpc=%s): %v\n", instanceID, vpcID, err)
+			if env.strictCleanup {
+				if instanceID != "" {
+					env.cleanupFailed = append(env.cleanupFailed, "aws:instance:"+instanceID)
+				}
+				if vpcID != "" {
+					env.cleanupFailed = append(env.cleanupFailed, "aws:vpc:"+vpcID)
+				}
+			}
 			return
 		}
 		if vpcID != "" {
@@ -410,10 +429,17 @@ func (env *env) teardownStack(client *awsec2.Client, instanceID, vpcID string) {
 		}
 		return
 	}
-	if instanceID != "" {
-		_, _ = client.TerminateInstances(env.ctx, &awsec2.TerminateInstancesInput{InstanceIds: []string{instanceID}})
+	if err := teardownSim(parent, client, instanceID, vpcID); err != nil {
+		fmt.Fprintf(env.output, "  warn: Simulith teardown failed (instance=%s vpc=%s): %v\n", instanceID, vpcID, err)
+		if env.strictCleanup {
+			if instanceID != "" {
+				env.cleanupFailed = append(env.cleanupFailed, "simulith:instance:"+instanceID)
+			}
+			if vpcID != "" {
+				env.cleanupFailed = append(env.cleanupFailed, "simulith:vpc:"+vpcID)
+			}
+		}
 	}
-	_ = deleteVPC(env.ctx, client, vpcID)
 }
 
 func (env *env) describeOneInstance(client *awsec2.Client, instanceID string) (*types.Instance, error) {
@@ -545,30 +571,39 @@ func (env *env) cleanupRemainingAWS() {
 	if env.skipAWS || env.aws == nil {
 		return
 	}
-	if len(env.awsVPCs) > 0 {
-		fmt.Fprintf(env.output, "\nCleaning up %d remaining AWS VPC(s)...\n", len(env.awsVPCs))
+	parent := env.cleanupParentCtx()
+	if len(env.awsVolumes) > 0 {
+		fmt.Fprintf(env.output, "\nCleaning up %d remaining AWS volume(s)...\n", len(env.awsVolumes))
 	}
-	for _, vpcID := range append([]string(nil), env.awsVPCs...) {
-		if err := teardownAWS(env.ctx, env.aws, "", vpcID); err != nil {
-			fmt.Fprintf(env.output, "  warn: could not delete AWS VPC %q: %v\n", vpcID, err)
-			if env.strictCleanup {
-				env.cleanupFailed = append(env.cleanupFailed, "vpc:"+vpcID)
-			}
-			continue
+	for _, vol := range append([]awsVolumeTrack(nil), env.awsVolumes...) {
+		if err := env.cleanupAWSVolume(vol.volumeID, vol.instanceID); err != nil {
+			fmt.Fprintf(env.output, "  warn: could not delete AWS volume %q: %v\n", vol.volumeID, err)
 		}
-		env.untrackAWSVPC(vpcID)
 	}
 	if len(env.awsInstances) > 0 {
 		fmt.Fprintf(env.output, "\nCleaning up %d remaining AWS instance(s)...\n", len(env.awsInstances))
 	}
 	for _, id := range append([]string(nil), env.awsInstances...) {
-		if err := teardownAWS(env.ctx, env.aws, id, ""); err != nil {
+		if err := teardownAWS(parent, env.aws, id, ""); err != nil {
 			fmt.Fprintf(env.output, "  warn: could not terminate AWS instance %q: %v\n", id, err)
 			if env.strictCleanup {
-				env.cleanupFailed = append(env.cleanupFailed, "instance:"+id)
+				env.cleanupFailed = append(env.cleanupFailed, "aws:instance:"+id)
 			}
 			continue
 		}
 		env.untrackAWSInstance(id)
+	}
+	if len(env.awsVPCs) > 0 {
+		fmt.Fprintf(env.output, "\nCleaning up %d remaining AWS VPC(s)...\n", len(env.awsVPCs))
+	}
+	for _, vpcID := range append([]string(nil), env.awsVPCs...) {
+		if err := teardownAWS(parent, env.aws, "", vpcID); err != nil {
+			fmt.Fprintf(env.output, "  warn: could not delete AWS VPC %q: %v\n", vpcID, err)
+			if env.strictCleanup {
+				env.cleanupFailed = append(env.cleanupFailed, "aws:vpc:"+vpcID)
+			}
+			continue
+		}
+		env.untrackAWSVPC(vpcID)
 	}
 }

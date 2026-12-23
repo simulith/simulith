@@ -571,15 +571,32 @@ func runVerifyDynamoDB(_ *cobra.Command, _ []string) error {
 
 	if runReport.HasFailures() {
 		if runReport.FailedAny() && len(runReport.CleanupFailed) > 0 {
-			return fmt.Errorf("%d scenario(s) failed; %d AWS table(s) not deleted",
+			return fmt.Errorf("%d scenario(s) failed; %d table(s) not deleted",
 				runReport.Failed, len(runReport.CleanupFailed))
 		}
 		if runReport.FailedAny() {
 			return fmt.Errorf("%d scenario(s) failed", runReport.Failed)
 		}
-		return fmt.Errorf("%d AWS table(s) could not be deleted", len(runReport.CleanupFailed))
+		return fmt.Errorf("%d table(s) could not be deleted", len(runReport.CleanupFailed))
 	}
 	return nil
+}
+
+// VerifyBoundTimeout returns the timeout bound to a verify subcommand after flag parse (tests).
+func VerifyBoundTimeout(subcommand string) time.Duration {
+	if subcommand == "cost" {
+		return verifyFlags.costTimeout
+	}
+	return verifyFlags.timeout
+}
+
+// ParseVerifySubcommandFlags parses flags for verify <subcommand> (tests).
+func ParseVerifySubcommandFlags(subcommand string, args []string) error {
+	cmd, _, err := RootCommand().Find([]string{"verify", subcommand})
+	if err != nil {
+		return err
+	}
+	return cmd.ParseFlags(args)
 }
 
 func runVerifySSM(_ *cobra.Command, _ []string) error {
@@ -2403,10 +2420,11 @@ func ResetVerifyFlags() {
 func verifyRunContext(timeout time.Duration) (context.Context, context.CancelFunc) {
 	notifyCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	ctx, cancel := context.WithTimeout(notifyCtx, timeout)
-	return ctx, func() {
-		cancel()
+	go func() {
+		<-notifyCtx.Done()
 		stop()
-	}
+	}()
+	return ctx, cancel
 }
 
 func resetVerifyCmdFlags(cmd *cobra.Command) {

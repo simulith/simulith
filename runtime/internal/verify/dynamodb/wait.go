@@ -26,7 +26,9 @@ func waitTableActive(ctx context.Context, client *dynamodb.Client, table string)
 	return nil
 }
 
-func deleteTableSim(ctx context.Context, client *dynamodb.Client, table string) error {
+func deleteTableSim(parent context.Context, client *dynamodb.Client, table string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), awsTableDeleteTimeout)
+	defer cancel()
 	_, err := client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(table)})
 	if err != nil {
 		var notFound *types.ResourceNotFoundException

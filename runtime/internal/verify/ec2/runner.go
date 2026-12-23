@@ -83,6 +83,7 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 	runID := time.Now().Unix()
 	env := &env{
 		ctx:            ctx,
+		cleanupCtx:     context.WithoutCancel(ctx),
 		aws:            awsClient,
 		awsSSM:         awsSSM,
 		simSSM:         simSSM,
@@ -121,9 +122,20 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 
 	fmt.Fprintf(opts.Output, "\n%d passed, %d failed\n", report.Passed, report.Failed)
 	env.cleanupRemainingAWS()
+	if env.strictCleanup {
+		for _, v := range env.awsVolumes {
+			env.cleanupFailed = append(env.cleanupFailed, "aws:volume:"+v.volumeID)
+		}
+		for _, id := range env.awsInstances {
+			env.cleanupFailed = append(env.cleanupFailed, "aws:instance:"+id)
+		}
+		for _, vpcID := range env.awsVPCs {
+			env.cleanupFailed = append(env.cleanupFailed, "aws:vpc:"+vpcID)
+		}
+	}
 	report.CleanupFailed = append(report.CleanupFailed, env.cleanupFailed...)
 	if len(report.CleanupFailed) > 0 {
-		fmt.Fprintf(opts.Output, "%d AWS resource(s) could not be cleaned up: %s\n",
+		fmt.Fprintf(opts.Output, "%d resource(s) could not be cleaned up: %s\n",
 			len(report.CleanupFailed), strings.Join(report.CleanupFailed, ", "))
 	}
 	return report, nil
@@ -211,6 +223,8 @@ type env struct {
 	output         io.Writer
 	awsInstances   []string
 	awsVPCs        []string
+	awsVolumes     []awsVolumeTrack
+	cleanupCtx     context.Context
 	cleanupFailed  []string
 }
 
