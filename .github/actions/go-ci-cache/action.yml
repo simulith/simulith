@@ -1,0 +1,38 @@
+name: Go CI cache
+description: Per-job Go module and build caches with restore-keys (disables setup-go shared cache pitfalls).
+
+inputs:
+  job-id:
+    description: Stable job label (and shard id for benchmark matrix jobs)
+    required: true
+  go-version:
+    description: Go toolchain version in the cache key
+    required: false
+    default: "1.25"
+  go-sum-path:
+    description: Path to go.sum for the cache key hash
+    required: false
+    default: runtime/go.sum
+
+runs:
+  using: composite
+  steps:
+    - name: Restore Go module cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+        key: go-mod-${{ inputs.go-version }}-${{ hashFiles(inputs.go-sum-path) }}-${{ inputs.job-id }}
+        restore-keys: |
+          go-mod-${{ inputs.go-version }}-${{ hashFiles(inputs.go-sum-path) }}-
+          go-mod-${{ inputs.go-version }}-
+
+    - name: Restore Go build cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+        key: go-build-${{ inputs.go-version }}-${{ hashFiles(inputs.go-sum-path) }}-${{ inputs.job-id }}
+        restore-keys: |
+          go-build-${{ inputs.go-version }}-${{ hashFiles(inputs.go-sum-path) }}-
+          go-build-${{ inputs.go-version }}-
