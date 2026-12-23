@@ -7,6 +7,18 @@ import (
 	"testing"
 )
 
+func Test_s3EncodeDiskSegment_literalPercent(t *testing.T) {
+	t.Parallel()
+	seg := "a%3Ab"
+	enc := s3EncodeDiskSegment(seg)
+	if enc == seg || enc == "a%3Ab" {
+		t.Fatalf("encoded = %q, want distinct from literal and from colon encoding", enc)
+	}
+	if enc != "a%253Ab" {
+		t.Fatalf("encoded = %q", enc)
+	}
+}
+
 func Test_s3EncodeDiskSegment_colons(t *testing.T) {
 	t.Parallel()
 	seg := "1798060700008-2026-12-23T21:18:20.008Z"

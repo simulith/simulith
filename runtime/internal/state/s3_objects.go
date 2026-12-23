@@ -259,16 +259,12 @@ func s3ObjectPathValidate(bucketDir, full, key string) (string, error) {
 }
 
 func readS3ObjectBytes(dataDir, bucket, key string) ([]byte, error) {
-	candidates := []func() (string, error){
-		func() (string, error) { return s3ObjectPath(dataDir, bucket, key) },
-		func() (string, error) { return s3ObjectPathLegacy(dataDir, bucket, key) },
+	candidatePaths, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+	if err != nil {
+		return nil, err
 	}
 	var lastErr error
-	for _, pathFn := range candidates {
-		objectPath, err := pathFn()
-		if err != nil {
-			return nil, err
-		}
+	for _, objectPath := range candidatePaths {
 		body, err := os.ReadFile(objectPath)
 		if err == nil {
 			return body, nil
@@ -307,16 +303,13 @@ func s3KeyRelNotCreatableOnHost(rel string) bool {
 
 func removeS3ObjectFiles(dataDir, bucket, key string) error {
 	bucketDir := filepath.Join(dataDir, bucket)
+	candidatePaths, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+	if err != nil {
+		return err
+	}
 	seen := make(map[string]struct{})
 	var removed string
-	for _, pathFn := range []func() (string, error){
-		func() (string, error) { return s3ObjectPath(dataDir, bucket, key) },
-		func() (string, error) { return s3ObjectPathLegacy(dataDir, bucket, key) },
-	} {
-		objectPath, err := pathFn()
-		if err != nil {
-			return err
-		}
+	for _, objectPath := range candidatePaths {
 		if _, ok := seen[objectPath]; ok {
 			continue
 		}
