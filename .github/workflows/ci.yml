@@ -400,13 +400,6 @@ jobs:
           SIMULITH_BIN: ./bin/simulith
           SIMULITH_ENDPOINT: http://127.0.0.1:4566
         run: bash ./scripts/ci-per-service-benchmarks.sh
-      - name: Upload benchmark work dir
-        if: always() && steps.pick.outputs.run == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: per-service-benchmarks-shard-${{ matrix.shard }}
-          path: runtime/artifacts/external-benchmarks/
-          if-no-files-found: ignore
 
   # Required check name — must stay "Per-service benchmarks".
   per-service-benchmarks:
