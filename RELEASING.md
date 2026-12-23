@@ -4,24 +4,31 @@ Releases are cut from this repository by the Lead Maintainer (see [GOVERNANCE.md
 
 ## What a release produces
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs on a `v*` tag:
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs on a pushed `v*` tag, or on manual **workflow_dispatch**:
 
 | Job | Needs | Output |
 | --- | --- | --- |
 | Build binaries | nothing | GoReleaser archives for linux/darwin/windows × amd64/arm64 (`runtime/.goreleaser.yaml`), uploaded as a workflow artifact |
 | Docker smoke | nothing (Docker Hub login optional, only for pull rate limits) | Runtime and Console images build and pass `/health` |
-| Publish — GitHub Release & npm | `RELEASE_PUBLISH=true`; optional `NPM_TOKEN` | GitHub Release with archives and checksums; `serverless-simulith` on npm |
-| Publish — runtime / console image | `RELEASE_PUBLISH=true`, `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Multi-arch `simulith/simulith` and `simulith/console` |
-| Publish — public setup-action | `RELEASE_PUBLISH=true`, `SIMULITH_SETUP_ACTION_TOKEN` | Action files and archives pushed to `simulith/setup-action` |
+| Publish — GitHub Release & npm | publishing gate; optional `NPM_TOKEN` | GitHub Release with archives and checksums; `serverless-simulith` on npm |
+| Publish — runtime / console image | publishing gate, `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Multi-arch `simulith/simulith` and `simulith/console` |
+| Publish — public setup-action | publishing gate, `SIMULITH_SETUP_ACTION_TOKEN` | Action files and archives pushed to `simulith/setup-action` |
 | Publish — Docker Hub overviews | Docker Hub secrets | Hub descriptions from `runtime/dockerhub/*/README.md` |
 
-**Nothing is published unless the repository variable `RELEASE_PUBLISH` is `true`** (or a manual `workflow_dispatch` run sets `publish`). Without it, a tag only builds and smoke-tests. GHCR mirroring is opt-in with `RELEASE_GHCR_MIRROR=true`.
+**Publishing is gated.** Nothing is pushed to GitHub Releases, npm, Docker Hub, or the public setup-action repo unless:
+
+- a **`v*` tag is pushed** and the repository variable **`RELEASE_PUBLISH` is `true`**, or
+- a **manual run** sets **`publish=true`** and the workflow runs on a **`v*` tag ref**.
+
+**Warning:** With `RELEASE_PUBLISH=true`, pushing any `v*` tag publishes binaries, images, and the GitHub Release **publicly**. Tag-only pushes with `RELEASE_PUBLISH` unset or `false` still build and smoke-test but do not publish.
+
+GHCR mirroring is opt-in with `RELEASE_GHCR_MIRROR=true`. Registry buildcache manifests on Docker Hub are updated only on a publishing run, not during rehearsals.
 
 Secrets and variables (repository settings → Secrets and variables → Actions):
 
 | Name | Kind | Used for |
 | --- | --- | --- |
-| `RELEASE_PUBLISH` | variable | Gate for every publish job |
+| `RELEASE_PUBLISH` | variable | Gate publish jobs on tag push |
 | `RELEASE_GHCR_MIRROR` | variable | Optional GHCR mirror |
 | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | secrets | Image push and Hub overview sync (token needs repository write) |
 | `NPM_TOKEN` | secret | `serverless-simulith` publish (skipped with a warning when unset) |
@@ -29,6 +36,18 @@ Secrets and variables (repository settings → Secrets and variables → Actions
 | `RELEASE_PLEASE_TOKEN` | secret, optional | Token used for the GitHub Release instead of `GITHUB_TOKEN` |
 
 Fork pull requests never receive these secrets, and CI does not need them.
+
+## Rehearsal (no publish)
+
+Before the first real release—or after changing GoReleaser or Docker packaging—run a full build without publishing:
+
+```bash
+gh workflow run release.yml --ref main -f publish=false
+```
+
+Use any branch ref (for example `main`); a `v*` tag is **not** required. The workflow builds all GoReleaser archives and `checksums.txt`, uploads them as the **simulith-binaries** artifact, and runs Docker smoke tests. All **Publish —** jobs are skipped. GoReleaser uses `--snapshot` when the ref is not a `v*` tag.
+
+`publish=true` on a branch ref is rejected immediately. To rehearse publish steps, dispatch from the release tag with `publish=true` (still only publishes if secrets and tokens are configured).
 
 ## Cutting a release
 
@@ -43,7 +62,7 @@ Fork pull requests never receive these secrets, and CI does not need them.
    git push origin vX.Y.Z
    ```
 
-6. Watch the **Release** workflow. Re-running publish jobs is safe: the GitHub Release is edited in place and npm skips an existing version.
+6. Watch the **Release** workflow. With `RELEASE_PUBLISH=true`, images and the GitHub Release go public. Re-running publish jobs is safe: the GitHub Release is edited in place and npm skips an existing version.
 
 Versioning follows semantic versioning on the `0.x` line: a new feature bumps the minor version, a fix bumps the patch version.
 
