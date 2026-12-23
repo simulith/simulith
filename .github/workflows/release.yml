@@ -40,10 +40,33 @@ jobs:
     outputs:
       product: ${{ steps.detect.outputs.product }}
       plugin: ${{ steps.detect.outputs.plugin }}
+      publishing: ${{ steps.release_mode.outputs.publishing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Reject publish from a non-tag ref
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            v[0-9]*) ;;
+            *)
+              echo "::error::publish=true requires a v* tag ref (current ref: ${GITHUB_REF_NAME}). Run publish=false for a rehearsal from a branch, or dispatch from the release tag."
+              exit 1
+              ;;
+          esac
+
+      - name: Release mode
+        id: release_mode
+        run: |
+          publishing=false
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ vars.RELEASE_PUBLISH }}" = "true" ]; then
+            publishing=true
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "true" ]; then
+            publishing=true
+          fi
+          echo "publishing=${publishing}" >> "$GITHUB_OUTPUT"
 
       - name: Detect product and plugin changes since previous tag
         id: detect
@@ -133,7 +156,13 @@ jobs:
       # default: it caps compiler concurrency within a target, not peak disk.
       - name: GoReleaser (build only)
         working-directory: runtime
-        run: goreleaser release --clean --skip=publish --parallelism 1
+        run: |
+          args=(release --clean --skip=publish --parallelism 1)
+          case "${GITHUB_REF_NAME}" in
+            v[0-9]*) ;;
+            *) args+=(--snapshot) ;;
+          esac
+          goreleaser "${args[@]}"
 
       # Only the release assets — publish reuses these instead of cross-compiling
       # again, so the checksums stay valid for whatever ends up on the Release.
@@ -173,11 +202,10 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # Single-arch image, loaded locally, only to smoke-test that it boots.
-      # This job also owns the registry buildcache: it is the release-side build
-      # of the *source* Dockerfile, which is what CI and the parity smoke reuse.
-      # `publish` no longer writes it — it builds Dockerfile.release, whose layers
-      # would evict the ones those jobs need.
-      - name: Build image (amd64) for smoke
+      # Registry buildcache is written only on a publishing run (see RELEASING.md);
+      # rehearsals and tag-only builds keep cache-from but do not push cache-to.
+      - name: Build image (amd64) for smoke (publishing)
+        if: needs.changes.outputs.publishing == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./runtime
@@ -191,6 +219,20 @@ jobs:
           cache-to: |
             type=gha,scope=simulith-runtime-docker,mode=max,ignore-error=true
             type=registry,ref=${{ env.DOCKERHUB_BUILDCACHE }},mode=max
+
+      - name: Build image (amd64) for smoke (rehearsal)
+        if: needs.changes.outputs.publishing != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./runtime
+          file: ./runtime/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: simulith:smoke
+          cache-from: |
+            type=gha,scope=simulith-runtime-docker
+            type=registry,ref=${{ env.DOCKERHUB_BUILDCACHE }}
+          cache-to: type=gha,scope=simulith-runtime-docker,mode=max,ignore-error=true
 
       - name: Smoke — image boots and /health is 200
         run: |
@@ -206,7 +248,8 @@ jobs:
           if [ "$ok" != "1" ]; then echo "::error::/health did not return 200"; exit 1; fi
 
       # Console image, single-arch, loaded locally, to smoke-test it serves.
-      - name: Build console image (amd64) for smoke
+      - name: Build console image (amd64) for smoke (publishing)
+        if: needs.changes.outputs.publishing == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./console
@@ -220,6 +263,20 @@ jobs:
           cache-to: |
             type=gha,scope=simulith-console-docker,mode=max,ignore-error=true
             type=registry,ref=${{ env.CONSOLE_DOCKERHUB_BUILDCACHE }},mode=max
+
+      - name: Build console image (amd64) for smoke (rehearsal)
+        if: needs.changes.outputs.publishing != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./console
+          file: ./console/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: simulith-console:smoke
+          cache-from: |
+            type=gha,scope=simulith-console-docker
+            type=registry,ref=${{ env.CONSOLE_DOCKERHUB_BUILDCACHE }}
+          cache-to: type=gha,scope=simulith-console-docker,mode=max,ignore-error=true
 
       # Console nginx proxies to upstream host "simulith", so it must run alongside
       # the runtime (same as the all-in-one product). Smoke both: static / and the
