@@ -1,7 +1,6 @@
 package ec2
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"strings"
@@ -131,6 +130,7 @@ func (env *env) ebsVolumeAttachLifecycle(client *awsec2.Client, stack *instanceS
 		AvailabilityZone: aws.String(az),
 		Size:             aws.Int32(8),
 		VolumeType:       types.VolumeTypeGp3,
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeVolume, "ebs"),
 	})
 	if err != nil {
 		return fmt.Errorf("create volume: %w", err)
@@ -138,6 +138,11 @@ func (env *env) ebsVolumeAttachLifecycle(client *awsec2.Client, stack *instanceS
 	volID := aws.ToString(volOut.VolumeId)
 	if volID == "" {
 		return fmt.Errorf("create volume: missing volume id")
+	}
+	volWait := &awsec2.DescribeVolumesInput{VolumeIds: []string{volID}}
+	if err := awsec2.NewVolumeAvailableWaiter(client).Wait(env.ctx, volWait, awsCleanupTimeout); err != nil {
+		_, _ = client.DeleteVolume(env.ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volID)})
+		return fmt.Errorf("wait volume available: %w", err)
 	}
 
 	_, err = client.AttachVolume(env.ctx, &awsec2.AttachVolumeInput{
@@ -174,6 +179,9 @@ func (env *env) ebsVolumeAttachLifecycle(client *awsec2.Client, stack *instanceS
 		InstanceId: aws.String(stack.instanceID),
 	}); err != nil {
 		return fmt.Errorf("detach volume: %w", err)
+	}
+	if err := awsec2.NewVolumeAvailableWaiter(client).Wait(env.ctx, volWait, awsCleanupTimeout); err != nil {
+		return fmt.Errorf("wait volume after detach: %w", err)
 	}
 	if _, err := client.DeleteVolume(env.ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volID)}); err != nil {
 		return fmt.Errorf("delete volume: %w", err)
@@ -314,54 +322,94 @@ type instanceStack struct {
 }
 
 func (env *env) launchInstance(client *awsec2.Client, ami, tag string) (*instanceStack, error) {
-	vpcOut, err := client.CreateVpc(env.ctx, &awsec2.CreateVpcInput{CidrBlock: aws.String(verifyCIDR)})
+	vpcOut, err := client.CreateVpc(env.ctx, &awsec2.CreateVpcInput{
+		CidrBlock:         aws.String(verifyCIDR),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeVpc, tag),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create vpc: %w", err)
 	}
 	vpcID := aws.ToString(vpcOut.Vpc.VpcId)
+	if env.isAWSClient(client) {
+		env.registerAWSVPC(vpcID)
+	}
 
 	subOut, err := client.CreateSubnet(env.ctx, &awsec2.CreateSubnetInput{
-		VpcId:     aws.String(vpcID),
-		CidrBlock: aws.String(verifySubnetCIDR),
+		VpcId:             aws.String(vpcID),
+		CidrBlock:         aws.String(verifySubnetCIDR),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeSubnet, tag),
 	})
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("create subnet: %w", err)
 	}
 	subnetID := aws.ToString(subOut.Subnet.SubnetId)
 
 	runOut, err := client.RunInstances(env.ctx, &awsec2.RunInstancesInput{
-		ImageId:      aws.String(ami),
-		InstanceType: types.InstanceType(verifyInstanceType),
-		MinCount:     aws.Int32(1),
-		MaxCount:     aws.Int32(1),
-		SubnetId:     aws.String(subnetID),
-		TagSpecifications: []types.TagSpecification{
-			{
-				ResourceType: types.ResourceTypeInstance,
-				Tags:         []types.Tag{{Key: aws.String("Name"), Value: aws.String(env.resourceName(tag))}},
-			},
-		},
+		ImageId:           aws.String(ami),
+		InstanceType:      types.InstanceType(verifyInstanceType),
+		MinCount:          aws.Int32(1),
+		MaxCount:          aws.Int32(1),
+		SubnetId:          aws.String(subnetID),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeInstance, tag),
 	})
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("run instances: %w", err)
 	}
 	inst := firstRunInstance(runOut)
 	if inst == nil || aws.ToString(inst.InstanceId) == "" {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("run instances: missing instance id")
 	}
 	instanceID := aws.ToString(inst.InstanceId)
+	existIn := &awsec2.DescribeInstancesInput{InstanceIds: []string{instanceID}}
+	if err := awsec2.NewInstanceExistsWaiter(client).Wait(env.ctx, existIn, awsCleanupTimeout); err != nil {
+		env.teardownStack(client, instanceID, vpcID)
+		return nil, fmt.Errorf("wait instance exists: %w", err)
+	}
+	if env.isAWSClient(client) {
+		env.registerAWSInstance(instanceID)
+	}
 	stack := &instanceStack{
 		instanceID: instanceID,
 		vpcID:      vpcID,
 		cleanup: func() {
-			_, _ = client.TerminateInstances(env.ctx, &awsec2.TerminateInstancesInput{InstanceIds: []string{instanceID}})
-			_ = deleteVPC(env.ctx, client, vpcID)
+			env.teardownStack(client, instanceID, vpcID)
 		},
 	}
 	return stack, nil
+}
+
+func (env *env) verifyTagSpecs(resourceType types.ResourceType, suffix string) []types.TagSpecification {
+	return []types.TagSpecification{{
+		ResourceType: resourceType,
+		Tags:         []types.Tag{{Key: aws.String("Name"), Value: aws.String(env.resourceName(suffix))}},
+	}}
+}
+
+func (env *env) isAWSClient(client *awsec2.Client) bool {
+	return env.aws != nil && client == env.aws && !env.skipAWS
+}
+
+func (env *env) teardownStack(client *awsec2.Client, instanceID, vpcID string) {
+	if env.isAWSClient(client) {
+		if err := teardownAWS(env.ctx, client, instanceID, vpcID); err != nil {
+			fmt.Fprintf(env.output, "  warn: AWS teardown failed (instance=%s vpc=%s): %v\n", instanceID, vpcID, err)
+			return
+		}
+		if vpcID != "" {
+			env.untrackAWSVPC(vpcID)
+		}
+		if instanceID != "" {
+			env.untrackAWSInstance(instanceID)
+		}
+		return
+	}
+	if instanceID != "" {
+		_, _ = client.TerminateInstances(env.ctx, &awsec2.TerminateInstancesInput{InstanceIds: []string{instanceID}})
+	}
+	_ = deleteVPC(env.ctx, client, vpcID)
 }
 
 func (env *env) describeOneInstance(client *awsec2.Client, instanceID string) (*types.Instance, error) {
@@ -438,20 +486,26 @@ func firstInstance(out *awsec2.DescribeInstancesOutput) *types.Instance {
 	return nil
 }
 
-func deleteVPC(ctx context.Context, client *awsec2.Client, vpcID string) error {
-	if vpcID == "" {
-		return nil
+func (env *env) registerAWSVPC(id string) {
+	if env.skipAWS || env.skipAWSCleanup || id == "" {
+		return
 	}
-	subnets, err := client.DescribeSubnets(ctx, &awsec2.DescribeSubnetsInput{
-		Filters: []types.Filter{{Name: aws.String("vpc-id"), Values: []string{vpcID}}},
-	})
-	if err == nil {
-		for _, sn := range subnets.Subnets {
-			_, _ = client.DeleteSubnet(ctx, &awsec2.DeleteSubnetInput{SubnetId: sn.SubnetId})
+	for _, existing := range env.awsVPCs {
+		if existing == id {
+			return
 		}
 	}
-	_, err = client.DeleteVpc(ctx, &awsec2.DeleteVpcInput{VpcId: aws.String(vpcID)})
-	return err
+	env.awsVPCs = append(env.awsVPCs, id)
+}
+
+func (env *env) untrackAWSVPC(id string) {
+	out := env.awsVPCs[:0]
+	for _, existing := range env.awsVPCs {
+		if existing != id {
+			out = append(out, existing)
+		}
+	}
+	env.awsVPCs = out
 }
 
 func (env *env) registerAWSInstance(id string) {
@@ -476,29 +530,34 @@ func (env *env) untrackAWSInstance(id string) {
 	env.awsInstances = out
 }
 
-func (env *env) terminateAWSInstance(id string) {
-	if env.skipAWS || env.aws == nil || id == "" {
-		return
-	}
-	_, _ = env.aws.TerminateInstances(env.ctx, &awsec2.TerminateInstancesInput{InstanceIds: []string{id}})
-	env.untrackAWSInstance(id)
-}
-
 func (env *env) cleanupRemainingAWS() {
-	if env.skipAWS || env.aws == nil || len(env.awsInstances) == 0 {
+	if env.skipAWS || env.aws == nil {
 		return
 	}
-	fmt.Fprintf(env.output, "\nCleaning up %d remaining AWS instance(s)...\n", len(env.awsInstances))
-	for _, id := range append([]string(nil), env.awsInstances...) {
-		env.terminateAWSInstance(id)
-		if env.strictCleanup {
-			desc, err := env.aws.DescribeInstances(env.ctx, &awsec2.DescribeInstancesInput{InstanceIds: []string{id}})
-			if err == nil && firstInstance(desc) != nil {
-				state := string(firstInstance(desc).State.Name)
-				if state != "terminated" {
-					env.cleanupFailed = append(env.cleanupFailed, id)
-				}
+	if len(env.awsVPCs) > 0 {
+		fmt.Fprintf(env.output, "\nCleaning up %d remaining AWS VPC(s)...\n", len(env.awsVPCs))
+	}
+	for _, vpcID := range append([]string(nil), env.awsVPCs...) {
+		if err := teardownAWS(env.ctx, env.aws, "", vpcID); err != nil {
+			fmt.Fprintf(env.output, "  warn: could not delete AWS VPC %q: %v\n", vpcID, err)
+			if env.strictCleanup {
+				env.cleanupFailed = append(env.cleanupFailed, "vpc:"+vpcID)
 			}
+			continue
 		}
+		env.untrackAWSVPC(vpcID)
+	}
+	if len(env.awsInstances) > 0 {
+		fmt.Fprintf(env.output, "\nCleaning up %d remaining AWS instance(s)...\n", len(env.awsInstances))
+	}
+	for _, id := range append([]string(nil), env.awsInstances...) {
+		if err := teardownAWS(env.ctx, env.aws, id, ""); err != nil {
+			fmt.Fprintf(env.output, "  warn: could not terminate AWS instance %q: %v\n", id, err)
+			if env.strictCleanup {
+				env.cleanupFailed = append(env.cleanupFailed, "instance:"+id)
+			}
+			continue
+		}
+		env.untrackAWSInstance(id)
 	}
 }

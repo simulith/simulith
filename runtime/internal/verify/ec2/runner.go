@@ -123,7 +123,7 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 	env.cleanupRemainingAWS()
 	report.CleanupFailed = append(report.CleanupFailed, env.cleanupFailed...)
 	if len(report.CleanupFailed) > 0 {
-		fmt.Fprintf(opts.Output, "%d AWS instance(s) could not be terminated: %s\n",
+		fmt.Fprintf(opts.Output, "%d AWS resource(s) could not be cleaned up: %s\n",
 			len(report.CleanupFailed), strings.Join(report.CleanupFailed, ", "))
 	}
 	return report, nil
@@ -210,6 +210,7 @@ type env struct {
 	simEndpoint    string
 	output         io.Writer
 	awsInstances   []string
+	awsVPCs        []string
 	cleanupFailed  []string
 }
 

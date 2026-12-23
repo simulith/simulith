@@ -104,18 +104,25 @@ type networkStack struct {
 }
 
 func (env *env) launchNetworkWithSSH(client *awsec2.Client) (*networkStack, error) {
-	vpcOut, err := client.CreateVpc(env.ctx, &awsec2.CreateVpcInput{CidrBlock: aws.String(verifyCIDR)})
+	vpcOut, err := client.CreateVpc(env.ctx, &awsec2.CreateVpcInput{
+		CidrBlock:         aws.String(verifyCIDR),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeVpc, "asg"),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create vpc: %w", err)
 	}
 	vpcID := aws.ToString(vpcOut.Vpc.VpcId)
+	if env.isAWSClient(client) {
+		env.registerAWSVPC(vpcID)
+	}
 
 	subOut, err := client.CreateSubnet(env.ctx, &awsec2.CreateSubnetInput{
-		VpcId:     aws.String(vpcID),
-		CidrBlock: aws.String(verifySubnetCIDR),
+		VpcId:             aws.String(vpcID),
+		CidrBlock:         aws.String(verifySubnetCIDR),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeSubnet, "asg"),
 	})
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("create subnet: %w", err)
 	}
 	subnetID := aws.ToString(subOut.Subnet.SubnetId)
@@ -124,9 +131,10 @@ func (env *env) launchNetworkWithSSH(client *awsec2.Client) (*networkStack, erro
 		GroupName:   aws.String(env.resourceName("asg-sg")),
 		Description: aws.String("verify asg ssh"),
 		VpcId:       aws.String(vpcID),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeSecurityGroup, "asg-sg"),
 	})
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("create sg: %w", err)
 	}
 	sgID := aws.ToString(sgOut.GroupId)
@@ -140,12 +148,12 @@ func (env *env) launchNetworkWithSSH(client *awsec2.Client) (*networkStack, erro
 		}},
 	})
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("authorize sg: %w", err)
 	}
 
 	return &networkStack{
 		vpcID: vpcID, subnetID: subnetID, sgID: sgID,
-		cleanup: func() { _ = deleteVPC(env.ctx, client, vpcID) },
+		cleanup: func() { env.teardownStack(client, "", vpcID) },
 	}, nil
 }

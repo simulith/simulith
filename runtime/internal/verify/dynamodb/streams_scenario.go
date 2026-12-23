@@ -30,10 +30,10 @@ func scenarioStreams(env *env) error {
 		if err := createHashTableWithStream(env.ctx, env.aws, table, "Id"); err != nil {
 			return fmt.Errorf("aws create table: %w", err)
 		}
+		env.registerAWSTable(table)
 		if err := waitTableActive(env.ctx, env.aws, table); err != nil {
 			return fmt.Errorf("aws wait table: %w", err)
 		}
-		env.registerAWSTable(table)
 		awsStreams, err := NewAWSStreamsClient(env.ctx, env.region)
 		if err != nil {
 			return err

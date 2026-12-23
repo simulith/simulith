@@ -116,6 +116,9 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 	fmt.Fprintf(opts.Output, "\n%d passed, %d failed\n", report.Passed, report.Failed)
 	env.cleanupRemainingSim()
 	env.cleanupRemainingAWS()
+	if env.strictCleanup && !env.skipAWS && len(env.awsTables) > 0 {
+		env.cleanupFailed = append(env.cleanupFailed, env.awsTables...)
+	}
 	report.CleanupFailed = append(report.CleanupFailed, env.cleanupFailed...)
 	if len(report.CleanupFailed) > 0 {
 		fmt.Fprintf(opts.Output, "%d table(s) could not be deleted: %s\n",
