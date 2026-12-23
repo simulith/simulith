@@ -171,6 +171,7 @@ jobs:
       - name: Node script tests
         run: |
           node --test runtime/scripts/ci-affected-services.test.mjs
+          node --test runtime/scripts/ci-per-service-benchmark-shards.test.mjs
           node --test runtime/scripts/run-iac-corpus.test.mjs
 
   runtime:
@@ -185,7 +186,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.25"
-          cache-dependency-path: runtime/go.sum
+          cache: false
+      - uses: ./.github/actions/go-ci-cache
+        with:
+          job-id: runtime
       - name: Login to Docker Hub (optional, rate limits only)
         if: env.DOCKERHUB_USERNAME != ''
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -232,7 +236,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.25"
-          cache-dependency-path: runtime/go.sum
+          cache: false
+      - uses: ./.github/actions/go-ci-cache
+        with:
+          job-id: console
       - name: Console panel SDK smoke
         working-directory: console
         env:
@@ -265,7 +272,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.25"
-          cache-dependency-path: runtime/go.sum
+          cache: false
+      - uses: ./.github/actions/go-ci-cache
+        with:
+          job-id: parity-smoke
       - name: Pre-pull Postgres RDS sidecar image
         run: docker pull postgres:15-alpine
       - name: Build simulith
@@ -300,7 +310,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.25"
-          cache-dependency-path: runtime/go.sum
+          cache: false
+      - uses: ./.github/actions/go-ci-cache
+        with:
+          job-id: parity-smoke-docker
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: parity_setup_buildx
         continue-on-error: true
@@ -339,29 +352,86 @@ jobs:
           if-no-files-found: warn
 
   # Catalogs under runtime/benchmarks/per-service/<svc>. A one-service diff runs
-  # that catalog; shared runtime code runs every catalog.
-  per-service-benchmarks:
-    name: Per-service benchmarks
+  # that catalog; shared runtime code runs every catalog (four balanced shards).
+  per-service-benchmarks-shard:
+    name: Per-service benchmarks (shard ${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.benchmark_services != 'none' && needs.changes.outputs.benchmark_services != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.25"
-          cache-dependency-path: runtime/go.sum
+          cache: false
+      - uses: ./.github/actions/go-ci-cache
+        with:
+          job-id: per-service-benchmarks-shard-${{ matrix.shard }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Benchmarks for affected services
+      - name: Resolve shard service list
+        id: pick
+        env:
+          BENCHMARK_SELECTION: ${{ needs.changes.outputs.benchmark_services }}
+        run: |
+          services=$(node runtime/scripts/ci-per-service-benchmark-shards.mjs --resolve --selection "$BENCHMARK_SELECTION" --shard ${{ matrix.shard }})
+          if [ -z "$services" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No services in shard ${{ matrix.shard }} for selection=$BENCHMARK_SELECTION"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "services=$services" >> "$GITHUB_OUTPUT"
+            echo "Shard ${{ matrix.shard }} → $services"
+          fi
+      - name: Benchmarks for shard
+        if: steps.pick.outputs.run == 'true'
         working-directory: runtime
         env:
-          BENCHMARK_SERVICES: ${{ needs.changes.outputs.benchmark_services }}
+          BENCHMARK_SERVICES: ${{ steps.pick.outputs.services }}
           SIMULITH_BIN: ./bin/simulith
           SIMULITH_ENDPOINT: http://127.0.0.1:4566
         run: bash ./scripts/ci-per-service-benchmarks.sh
+      - name: Upload benchmark work dir
+        if: always() && steps.pick.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: per-service-benchmarks-shard-${{ matrix.shard }}
+          path: runtime/artifacts/external-benchmarks/
+          if-no-files-found: ignore
+
+  # Required check name — must stay "Per-service benchmarks".
+  per-service-benchmarks:
+    name: Per-service benchmarks
+    needs: [changes, per-service-benchmarks-shard]
+    if: |
+      always() &&
+      needs.changes.result == 'success' &&
+      needs.changes.outputs.benchmark_services != 'none' &&
+      needs.changes.outputs.benchmark_services != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Shard lists cover every catalog
+        run: node runtime/scripts/ci-per-service-benchmark-shards.mjs --check
+      - name: Require successful shards
+        env:
+          SHARD_RESULT: ${{ needs.per-service-benchmarks-shard.result }}
+        run: |
+          case "$SHARD_RESULT" in
+            success)
+              echo "All per-service benchmark shards succeeded."
+              ;;
+            *)
+              echo "::error::Per-service benchmark shards result: $SHARD_RESULT"
+              exit 1
+              ;;
+          esac

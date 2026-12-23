@@ -24,6 +24,7 @@ coverage/
 # Terraform
 **/.terraform/
 **/.terraform.lock.hcl
+!runtime/examples/terraform/cloudwatch-alarms/.terraform.lock.hcl
 **/terraform.tfstate
 **/terraform.tfstate.*
 **/terraform.tfvars

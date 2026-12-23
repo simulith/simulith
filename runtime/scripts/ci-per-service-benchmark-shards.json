@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "shards": [
+    {
+      "shard": 1,
+      "services": [
+        "apigateway",
+        "cloudwatch",
+        "dynamodb",
+        "iam",
+        "secretsmanager"
+      ]
+    },
+    {
+      "shard": 2,
+      "services": [
+        "acm",
+        "cloudformation",
+        "cognito",
+        "ec2",
+        "kms",
+        "rds",
+        "sns"
+      ]
+    },
+    {
+      "shard": 3,
+      "services": [
+        "cloudfront",
+        "cost-explorer",
+        "ebs",
+        "lambda",
+        "schemas",
+        "ses",
+        "sqs"
+      ]
+    },
+    {
+      "shard": 4,
+      "services": [
+        "cloudwatch-metrics",
+        "eventbridge",
+        "route53",
+        "s3",
+        "ssm",
+        "vpc"
+      ]
+    }
+  ]
+}

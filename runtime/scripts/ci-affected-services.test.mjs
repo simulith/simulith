@@ -132,6 +132,12 @@ test("per-service catalog touch selects that service", () => {
   assert.equal(got.benchmark_services, "ebs");
 });
 
+test("benchmark shard config selects every catalog", () => {
+  const got = classify(["runtime/scripts/ci-per-service-benchmark-shards.json"]);
+  assert.equal(got.verify_services, "none");
+  assert.equal(got.benchmark_services, "all");
+});
+
 test("classifier verify ids are a subset of HOST_VERIFY_SERVICES", () => {
   const shell = fs.readFileSync(path.join(scriptsDir, "ci-verify-services.sh"), "utf8");
   const block = shell.match(/HOST_VERIFY_SERVICES=\(([^)]*)\)/);

@@ -85,6 +85,10 @@ const SHARED_BOTH = [
   /^runtime\/go\.(mod|sum)$/,
 ];
 
+const SHARED_BENCHMARK_FANOUT = [
+  /^runtime\/scripts\/ci-per-service-benchmark-shards\.(mjs|json)$/,
+];
+
 const SHARED_VERIFY_ONLY = [
   /^runtime\/cli\//,
   /^runtime\/internal\/verify\/(compare|opmap|report)\//,
@@ -116,6 +120,10 @@ export function classify(files) {
     if (!file || file.endsWith(".md")) continue;
     if (SHARED_BOTH.some((re) => re.test(file))) {
       verifyAll = true;
+      benchmarkAll = true;
+      continue;
+    }
+    if (SHARED_BENCHMARK_FANOUT.some((re) => re.test(file))) {
       benchmarkAll = true;
       continue;
     }
