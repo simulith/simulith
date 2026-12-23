@@ -369,6 +369,10 @@ func (env *env) launchInstance(client *awsec2.Client, ami, tag string) (*instanc
 		return nil, fmt.Errorf("wait instance exists: %w", err)
 	}
 	if env.isAWSClient(client) {
+		if err := awsec2.NewInstanceRunningWaiter(client).Wait(env.ctx, existIn, awsCleanupTimeout); err != nil {
+			env.teardownStack(client, instanceID, vpcID)
+			return nil, fmt.Errorf("wait instance running: %w", err)
+		}
 		env.registerAWSInstance(instanceID)
 	}
 	stack := &instanceStack{
@@ -431,6 +435,13 @@ func (env *env) finishInstanceLifecycle(client *awsec2.Client, instanceID string
 		InstanceIds: []string{instanceID},
 	}); err != nil {
 		return fmt.Errorf("terminate instances: %w", err)
+	}
+	if env.isAWSClient(client) {
+		ids := &awsec2.DescribeInstancesInput{InstanceIds: []string{instanceID}}
+		if err := awsec2.NewInstanceTerminatedWaiter(client).Wait(env.ctx, ids, awsCleanupTimeout); err != nil {
+			return fmt.Errorf("wait instance terminated: %w", err)
+		}
+		return nil
 	}
 	descAfter, err := client.DescribeInstances(env.ctx, &awsec2.DescribeInstancesInput{
 		InstanceIds: []string{instanceID},
