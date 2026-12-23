@@ -769,6 +769,10 @@ func scenarioTableTags(env *env) error {
 		if err := pollListTags(env.ctx, env.aws, awsListInput, "Environment", "verify"); err != nil {
 			return fmt.Errorf("aws list tags: %w", err)
 		}
+		simTags, err = env.sim.ListTagsOfResource(env.ctx, simListInput)
+		if err != nil {
+			return fmt.Errorf("simulith list tags before compare: %w", err)
+		}
 		awsTags, err := env.aws.ListTagsOfResource(env.ctx, awsListInput)
 		if err != nil {
 			return fmt.Errorf("aws list tags: %w", err)
@@ -804,6 +808,9 @@ func scenarioTableTags(env *env) error {
 		return fmt.Errorf("simulith list tags after untag: expected empty")
 	}
 	awsListAfter := &dynamodb.ListTagsOfResourceInput{ResourceArn: aws.String(awsARN)}
+	if err := pollListTagsEmpty(env.ctx, env.aws, awsListAfter); err != nil {
+		return fmt.Errorf("aws list tags after untag: %w", err)
+	}
 	awsAfter, err := env.aws.ListTagsOfResource(env.ctx, awsListAfter)
 	if err != nil {
 		return fmt.Errorf("aws list tags after untag: %w", err)
@@ -1365,6 +1372,23 @@ func pollListTags(ctx context.Context, client *dynamodb.Client, input *dynamodb.
 		}
 	}
 	return fmt.Errorf("tag %s=%s not visible after %d attempts", key, value, maxAttempts)
+}
+
+func pollListTagsEmpty(ctx context.Context, client *dynamodb.Client, input *dynamodb.ListTagsOfResourceInput) error {
+	const maxAttempts = 30
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		out, err := client.ListTagsOfResource(ctx, input)
+		if err != nil {
+			return err
+		}
+		if len(out.Tags) == 0 {
+			return nil
+		}
+		if attempt < maxAttempts {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	return fmt.Errorf("tags still present after %d attempts", maxAttempts)
 }
 
 func sortBatchGetItems(out *dynamodb.BatchGetItemOutput, table string) {
