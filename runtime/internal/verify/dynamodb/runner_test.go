@@ -142,8 +142,8 @@ func TestRun_filterExtended_allExtendedPass(t *testing.T) {
 	if report.FailedAny() {
 		t.Fatalf("expected all extended pass, got %d failed: %+v", report.Failed, report.Results)
 	}
-	if report.Passed != 15 {
-		t.Fatalf("expected 15 extended passed, got %d", report.Passed)
+	if report.Passed != 16 {
+		t.Fatalf("expected 16 extended passed, got %d", report.Passed)
 	}
 	assertNoVerifyTables(t, srv.URL)
 }
