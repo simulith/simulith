@@ -8,6 +8,14 @@ The service list is in [compatibility-matrix.md](compatibility-matrix.md) (twent
 
 Before merging a change to HTTP behavior or verify scenarios, maintainers run **full parity** (no `--skip-aws`) against a **sandbox AWS account** they control and attach the JSON report or a summary to the pull request. CI runs **`--skip-aws` only**.
 
+**How long:** `--skip-aws` is usually well under a minute per service on a laptop. Full AWS parity creates and deletes real resources in your account; one service (for example DynamoDB’s six default scenarios) often takes **roughly 2–8 minutes**, while Lambda, RDS, or VPC runs can take longer. The default per-command ceiling is **`--timeout` 20m**. Rebuild the CLI after editing scenarios or verify code: from `runtime/`, `go build -o bin/simulith ./cmd/simulith` (or use `go run ./cmd/simulith verify …`).
+
+When sharing verify output or AWS CLI transcripts in issues or pull requests, replace real account IDs with `123456789012` (see [CONTRIBUTING.md](https://github.com/simulith/simulith/blob/main/CONTRIBUTING.md)).
+
+### Writing verify scenarios (DynamoDB)
+
+DynamoDB **reserved words** (`Name`, `Status`, `Data`, `Size`, …) cannot appear bare in `KeyConditionExpression`, `FilterExpression`, `ProjectionExpression`, or `UpdateExpression`. Use `ExpressionAttributeNames` placeholders (for example `#n` → `Name`) as in `runtime/internal/verify/dynamodb/scenarios.go`. Otherwise AWS and Simulith return `ValidationException` and the scenario fails.
+
 ### Recorded AWS fixtures (SQS pilot)
 
 `simulith verify sqs --record-fixtures runtime/testdata/parity-fixtures/sqs` stores the normalized AWS body of each scenario that already compares responses (queue URL, attributes, receive, tags). Queue-name timestamps (`simulith-verify-<unix>-`) are stripped. `--replay-fixtures` runs the same scenarios against Simulith only and diffs those files. It does not call AWS.

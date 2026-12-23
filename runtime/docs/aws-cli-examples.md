@@ -49,6 +49,8 @@ Then append to each command:
 
 **Git Bash (Windows):** if paths or URLs are rewritten, set `export MSYS2_ARG_CONV_EXCL="*"` before `file://` arguments.
 
+**PowerShell (Windows):** use absolute paths with forward slashes, for example `--item file://C:/Temp/item.json` or `--delete file://C:/Temp/keys.json`. SSM parameter names starting with `/` do not need MSYS workarounds in PowerShell.
+
 Endpoint matrix (Terraform + Console): [terraform-integration.md — Endpoint matrix](terraform-integration.md#endpoint-matrix).
 
 ---
