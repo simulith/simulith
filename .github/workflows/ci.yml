@@ -198,6 +198,9 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Pre-pull Postgres RDS sidecar image
         run: docker pull postgres:15-alpine
+      - name: Vet
+        working-directory: runtime
+        run: go vet ./...
       - name: Test
         working-directory: runtime
         run: go test ./...

@@ -23,8 +23,7 @@ func nodeAvailable() bool {
 }
 
 func pythonAvailable() bool {
-	_, err := exec.LookPath("python3")
-	return err == nil
+	return pythonOnPATH()
 }
 
 func goAvailable() bool {
@@ -335,7 +334,7 @@ func TestInvokeFunction_node_timeout(t *testing.T) {
 
 func TestInvokeFunction_python_success(t *testing.T) {
 	if !pythonAvailable() {
-		t.Skip("python3 not on PATH")
+		t.Skip("working python3/python not on PATH")
 	}
 	t.Parallel()
 	h := newTestHandler(t)

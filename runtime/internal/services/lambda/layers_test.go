@@ -139,7 +139,7 @@ func makePythonLayerZip(t *testing.T, modulePath, py string) string {
 
 func TestInvokeFunction_pythonWithLayer(t *testing.T) {
 	if !pythonAvailable() {
-		t.Skip("python3 not on PATH")
+		t.Skip("working python3/python not on PATH")
 	}
 	t.Parallel()
 	h := newTestHandler(t)

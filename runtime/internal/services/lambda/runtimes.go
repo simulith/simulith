@@ -8,10 +8,7 @@ func InvokeRuntimesOnPATH() map[string]bool {
 	if p, err := exec.LookPath("node"); err == nil && p != "" {
 		nodeOK = true
 	}
-	pythonOK := false
-	if p, err := exec.LookPath("python3"); err == nil && p != "" {
-		pythonOK = true
-	}
+	pythonOK := pythonOnPATH()
 	javaOK := false
 	if p, err := exec.LookPath("java"); err == nil && p != "" {
 		javaOK = true

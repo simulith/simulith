@@ -44,7 +44,6 @@ func (h *Handler) listObjectsV2(w http.ResponseWriter, r *http.Request) {
 	}
 	type result struct {
 		XMLName               xml.Name        `xml:"ListBucketResult"`
-		xmlns                 string          `xml:"xmlns,attr"`
 		Name                  string          `xml:"Name"`
 		Prefix                string          `xml:"Prefix"`
 		KeyCount              int             `xml:"KeyCount"`
@@ -59,7 +58,6 @@ func (h *Handler) listObjectsV2(w http.ResponseWriter, r *http.Request) {
 		effectiveMax = 1000
 	}
 	payload := result{
-		xmlns:       xmlNamespace,
 		Name:        bucket,
 		Prefix:      prefix,
 		KeyCount:    len(page.Objects),
