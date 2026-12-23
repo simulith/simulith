@@ -122,15 +122,8 @@ func (s *SQLiteStore) GetObject(ctx context.Context, bucket, key string) (S3Obje
 	if err != nil {
 		return S3Object{}, nil, err
 	}
-	objectPath, err := s3ObjectPath(s.S3DataDir(), bucket, obj.Key)
+	body, err := readS3ObjectBytes(s.S3DataDir(), bucket, obj.Key)
 	if err != nil {
-		return S3Object{}, nil, err
-	}
-	body, err := os.ReadFile(objectPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return S3Object{}, nil, ErrS3ObjectNotFound
-		}
 		return S3Object{}, nil, err
 	}
 	return obj, body, nil
@@ -211,14 +204,9 @@ func (s *SQLiteStore) deleteObject(ctx context.Context, bucket, key, versionID s
 		return err
 	}
 
-	objectPath, err := s3ObjectPath(s.S3DataDir(), bucket, key)
-	if err != nil {
+	if err := removeS3ObjectFiles(s.S3DataDir(), bucket, key); err != nil {
 		return err
 	}
-	if err := os.Remove(objectPath); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	s3PruneEmptyDirs(filepath.Dir(objectPath), filepath.Join(s.S3DataDir(), bucket))
 	return nil
 }
 
@@ -240,13 +228,110 @@ func normalizeObjectKey(key string) (string, error) {
 }
 
 func s3ObjectPath(dataDir, bucket, key string) (string, error) {
+	return s3ObjectPathWithEncoding(dataDir, bucket, key, true)
+}
+
+func s3ObjectPathLegacy(dataDir, bucket, key string) (string, error) {
 	bucketDir := filepath.Join(dataDir, bucket)
 	full := filepath.Join(bucketDir, filepath.FromSlash(key))
+	return s3ObjectPathValidate(bucketDir, full, key)
+}
+
+func s3ObjectPathWithEncoding(dataDir, bucket, key string, encodeSegments bool) (string, error) {
+	bucketDir := filepath.Join(dataDir, bucket)
+	var parts []string
+	for _, seg := range s3SplitKeySegments(key) {
+		if encodeSegments {
+			seg = s3EncodeDiskSegment(seg)
+		}
+		parts = append(parts, seg)
+	}
+	full := filepath.Join(append([]string{bucketDir}, parts...)...)
+	return s3ObjectPathValidate(bucketDir, full, key)
+}
+
+func s3ObjectPathValidate(bucketDir, full, key string) (string, error) {
 	rel, err := filepath.Rel(bucketDir, full)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return "", fmt.Errorf("%w: %q", ErrS3InvalidObjectKey, key)
 	}
 	return full, nil
+}
+
+func readS3ObjectBytes(dataDir, bucket, key string) ([]byte, error) {
+	candidates := []func() (string, error){
+		func() (string, error) { return s3ObjectPath(dataDir, bucket, key) },
+		func() (string, error) { return s3ObjectPathLegacy(dataDir, bucket, key) },
+	}
+	var lastErr error
+	for _, pathFn := range candidates {
+		objectPath, err := pathFn()
+		if err != nil {
+			return nil, err
+		}
+		body, err := os.ReadFile(objectPath)
+		if err == nil {
+			return body, nil
+		}
+		if !os.IsNotExist(err) {
+			return nil, err
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return nil, ErrS3ObjectNotFound
+	}
+	return nil, ErrS3ObjectNotFound
+}
+
+func removeS3ObjectPath(bucketDir, objectPath string) error {
+	err := os.Remove(objectPath)
+	if err == nil || os.IsNotExist(err) {
+		return nil
+	}
+	rel, relErr := filepath.Rel(bucketDir, objectPath)
+	if relErr == nil && s3KeyRelNotCreatableOnHost(rel) {
+		return nil
+	}
+	return err
+}
+
+func s3KeyRelNotCreatableOnHost(rel string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+		if seg != "" && s3DiskSegmentNeedsEscape(seg) {
+			return true
+		}
+	}
+	return false
+}
+
+func removeS3ObjectFiles(dataDir, bucket, key string) error {
+	bucketDir := filepath.Join(dataDir, bucket)
+	seen := make(map[string]struct{})
+	var removed string
+	for _, pathFn := range []func() (string, error){
+		func() (string, error) { return s3ObjectPath(dataDir, bucket, key) },
+		func() (string, error) { return s3ObjectPathLegacy(dataDir, bucket, key) },
+	} {
+		objectPath, err := pathFn()
+		if err != nil {
+			return err
+		}
+		if _, ok := seen[objectPath]; ok {
+			continue
+		}
+		seen[objectPath] = struct{}{}
+		if err := removeS3ObjectPath(bucketDir, objectPath); err != nil {
+			return err
+		}
+		if removed == "" {
+			removed = objectPath
+		}
+	}
+	if removed != "" {
+		s3PruneEmptyDirs(filepath.Dir(removed), filepath.Join(dataDir, bucket))
+	}
+	return nil
 }
 
 func s3PruneEmptyDirs(dir, stopAt string) {

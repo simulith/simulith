@@ -158,6 +158,9 @@ class ServerlessSimulithPlugin {
     if (process.env.AWS_ENDPOINT_URL) {
       return true;
     }
+    if (cfg.endpoint) {
+      return true;
+    }
     return false;
   }
 

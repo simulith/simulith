@@ -19,6 +19,8 @@ cd runtime/examples/serverless/hello-serverless
 npm install
 ```
 
+`npm install` runs a **postinstall** that installs dependencies for the local `file:../serverless-simulith` plugin (including `aws-sdk`). If the plugin fails to load with `Cannot find module 'aws-sdk'`, run `npm install` in `runtime/examples/serverless/serverless-simulith` and retry.
+
 ## Simulith endpoint
 
 | How you run Simulith | Endpoint for CLI / Serverless |
