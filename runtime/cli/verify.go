@@ -1162,13 +1162,13 @@ func runVerifyEC2(_ *cobra.Command, _ []string) error {
 
 	if runReport.HasFailures() {
 		if runReport.FailedAny() && len(runReport.CleanupFailed) > 0 {
-			return fmt.Errorf("%d scenario(s) failed; %d AWS resource(s) not deleted",
+			return fmt.Errorf("%d scenario(s) failed; %d resource(s) not deleted",
 				runReport.Failed, len(runReport.CleanupFailed))
 		}
 		if runReport.FailedAny() {
 			return fmt.Errorf("%d scenario(s) failed", runReport.Failed)
 		}
-		return fmt.Errorf("%d AWS resource(s) could not be deleted", len(runReport.CleanupFailed))
+		return fmt.Errorf("%d resource(s) could not be deleted", len(runReport.CleanupFailed))
 	}
 	return nil
 }

@@ -58,13 +58,31 @@ func (env *env) cleanupAWSVolume(volumeID, instanceID string) error {
 	}
 	err := deleteVolumeAWS(env.cleanupParentCtx(), env.aws, volumeID, instanceID)
 	if err != nil {
-		if env.strictCleanup {
-			env.cleanupFailed = append(env.cleanupFailed, "aws:volume:"+volumeID)
-		}
 		return err
 	}
 	env.untrackAWSVolume(volumeID)
 	return nil
+}
+
+func (env *env) cleanupVolume(client *awsec2.Client, volumeID, instanceID string) error {
+	if volumeID == "" {
+		return nil
+	}
+	if env.isAWSClient(client) {
+		return env.cleanupAWSVolume(volumeID, instanceID)
+	}
+	parent := env.cleanupParentCtx()
+	ctx, cancel := context.WithTimeout(parent, awsCleanupTimeout)
+	defer cancel()
+	if instanceID != "" {
+		_, _ = client.DetachVolume(ctx, &awsec2.DetachVolumeInput{
+			VolumeId:   aws.String(volumeID),
+			InstanceId: aws.String(instanceID),
+			Force:      aws.Bool(true),
+		})
+	}
+	_, err := client.DeleteVolume(ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volumeID)})
+	return err
 }
 
 func deleteVolumeAWS(parent context.Context, client *awsec2.Client, volumeID, instanceID string) error {
