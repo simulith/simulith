@@ -3,6 +3,7 @@
   "private": true,
   "description": "Minimal Serverless v3 hello on Simulith",
   "scripts": {
+    "postinstall": "npm install --prefix ../serverless-simulith --omit=dev --no-audit --no-fund",
     "deploy": "serverless deploy --stage dev",
     "remove": "serverless remove --stage dev",
     "info": "serverless info --stage dev"

@@ -19,6 +19,8 @@ cd runtime/examples/serverless/hello-serverless
 npm install
 ```
 
+`npm install` runs a **postinstall** that installs dependencies for the local `file:../serverless-simulith` plugin (including `aws-sdk`). If the plugin fails to load with `Cannot find module 'aws-sdk'`, run `npm install` in `runtime/examples/serverless/serverless-simulith` and retry.
+
 ## Simulith endpoint
 
 | How you run Simulith | Endpoint for CLI / Serverless |
@@ -32,10 +34,16 @@ Set credentials (any non-empty values):
 export AWS_ACCESS_KEY_ID=test
 export AWS_SECRET_ACCESS_KEY=test
 export AWS_DEFAULT_REGION=us-east-1
-export AWS_ENDPOINT_URL=http://127.0.0.1.sslip.io:4566   # optional; plugin default matches
+export AWS_ENDPOINT_URL=http://127.0.0.1.sslip.io:4566
 ```
 
-The example uses the **`serverless-simulith`** plugin (`custom.simulith` in `serverless.yml`) so Serverless deploy routes AWS SDK calls to Simulith. `provider.deploymentMethod: direct` avoids ChangeSet APIs Simulith does not implement yet.
+**Plugin activation:** `custom.simulith.endpoint` in `serverless.yml` is the default URL when Simulith is active; it does **not** activate the plugin by itself (so `sls deploy --stage dev` against real AWS stays a no-op). Set one explicit signal before deploy:
+
+- `AWS_ENDPOINT_URL` (recommended for this example), or
+- `SIMULITH=1`, or
+- `AWS_PROFILE=simulith`
+
+The example uses the **`serverless-simulith`** plugin (`custom.simulith` in `serverless.yml`) so Serverless deploy routes AWS SDK calls to Simulith when active. `provider.deploymentMethod: direct` avoids ChangeSet APIs Simulith does not implement yet.
 
 ## Bootstrap deployment bucket
 
@@ -81,7 +89,7 @@ Expected: stack and resources deleted. The CLI may exit non-zero if Serverless c
 
 | Symptom | Fix |
 | --- | --- |
-| `The security token included in the request is invalid` | Plugin not active — add `serverless-simulith` and list stage under `custom.simulith.stages`. |
+| `The security token included in the request is invalid` | Plugin not active — list stage under `custom.simulith.stages` **and** set `AWS_ENDPOINT_URL`, `SIMULITH=1`, or `AWS_PROFILE=simulith`. |
 | `Could not locate deployment bucket` | Run the `aws s3 mb` bootstrap step for `simulith-serverless-deploy-dev`. |
 | `Stack with id … does not exist` during monitor | Upgrade Simulith (DescribeStacks must accept stack ARN). |
 | `delete … iam delete conflict` on update/remove | Upgrade Simulith (CFN delete order + inline policy cleanup). |
