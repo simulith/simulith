@@ -60,7 +60,7 @@ Guide: [dynamodb.md](dynamodb.md) · Verify: `simulith verify dynamodb` (7 defau
 | Query (base table) | available | yes (`query`); extended (`projection-expression`, `query-scan-1mb-pagination`) | KeyCondition supported subset; 1 MB page cap |
 | Query (GSI / LSI) | available | extended (`query-gsi`) | Requires `IndexName` |
 | Scan | available | yes (`scan`); extended (`projection-expression`, `query-scan-1mb-pagination`, `parallel-scan`) | Parallel `Segment`/`TotalSegments` |
-| UpdateItem | available | yes (`update-item`); extended (`update-expression-add-delete`, `update-expression-if-not-exists`) | ADD/DELETE on numbers and sets; `if_not_exists` in SET |
+| UpdateItem | available | yes (`update-item`); extended (`update-expression-add-delete`, `update-expression-if-not-exists`, `update-expression-if-not-exists-invalid`) | ADD/DELETE on numbers and sets; `if_not_exists` in SET |
 | DeleteItem | available | yes (`delete-item`) | |
 | DeleteTable | available | extended (`delete-table`) | Also used by verify cleanup |
 | ListTables | available | extended (`list-tables`) | |
