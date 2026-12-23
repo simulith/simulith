@@ -53,16 +53,18 @@ Use any branch ref (for example `main`); a `v*` tag is **not** required. The wor
 
 1. Make sure `main` is green.
 2. Move the `## [Unreleased]` notes in [CHANGELOG.md](CHANGELOG.md) under a new `## [X.Y.Z] - YYYY-MM-DD` heading. The release job copies that section into the GitHub Release notes.
-3. Update version pins in docs: `bash runtime/scripts/bump-setup-action-pins.sh vX.Y.Z`, and `"version"` in `console/package.json`.
-4. Open a pull request with those changes and merge it.
-5. Tag the merge commit and push the tag:
+3. Append a row for the release in [runtime/docs/parity-release-history.md](runtime/docs/parity-release-history.md) (same facts as [aws-parity-overview.md](runtime/docs/aws-parity-overview.md); do not guess counts).
+4. Update version pins in docs: `bash runtime/scripts/bump-setup-action-pins.sh vX.Y.Z`, and `"version"` in `console/package.json` (run `npm install` in `console/` so `package-lock.json` matches). Fix any remaining version pins the script does not rewrite (for example `SIMULITH_VERSION=` in Docker Hub READMEs).
+5. Open a pull request with those changes and merge it.
+6. Tag the merge commit and push the tag (signed tag if you have a key; otherwise an annotated tag):
 
    ```bash
-   git tag -s vX.Y.Z -m "vX.Y.Z"
+   git tag -s vX.Y.Z -m "vX.Y.Z"    # preferred when a signing key is configured
+   # git tag -a vX.Y.Z -m "vX.Y.Z"  # use when you do not sign tags
    git push origin vX.Y.Z
    ```
 
-6. Watch the **Release** workflow. With `RELEASE_PUBLISH=true`, images and the GitHub Release go public. Re-running publish jobs is safe: the GitHub Release is edited in place and npm skips an existing version.
+7. Watch the **Release** workflow. With `RELEASE_PUBLISH=true`, images and the GitHub Release go public. Re-running publish jobs is safe: the GitHub Release is edited in place and npm skips an existing version.
 
 Versioning follows semantic versioning on the `0.x` line: a new feature bumps the minor version, a fix bumps the patch version.
 

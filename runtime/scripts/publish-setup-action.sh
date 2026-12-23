@@ -69,12 +69,13 @@ if [ -n "$TAG" ]; then
   bash "$ROOT/runtime/scripts/bump-setup-action-pins.sh" "$TAG" "$work/README.md"
 fi
 cp "$ROOT/LICENSE" "$work/LICENSE"
+cp "$ROOT/NOTICE" "$work/NOTICE"
 chmod +x "$work/start.sh"
 
 git -C "$work" config user.name "github-actions[bot]"
 git -C "$work" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-git -C "$work" add action.yml start.sh README.md LICENSE
+git -C "$work" add action.yml start.sh README.md LICENSE NOTICE
 if git -C "$work" diff --staged --quiet; then
   echo "Action files unchanged."
 else

@@ -4,12 +4,31 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-### Security
+## [0.407.0] - 2026-12-23
 
-- Refresh npm lockfiles for Console and Serverless examples: bump direct dependencies (Vite, react-router-dom) and apply `package.json` overrides for transitive packages in the Serverless v3 toolchain without moving to Serverless Framework v4.
+First public source release in [simulith/simulith](https://github.com/simulith/simulith) under the [Apache License 2.0](LICENSE). Binaries and images continue from the `v0.406.2` line published via [simulith/setup-action](https://github.com/simulith/setup-action/releases); earlier release notes remain on that repository.
 
 ### Added
 
-- First public source release under the Apache License 2.0. Development continues from the published `v0.406.2` runtime and Console images; earlier release notes are on the GitHub Releases page of [simulith/setup-action](https://github.com/simulith/setup-action/releases).
-- DynamoDB UpdateExpression: `if_not_exists` in `SET` clauses, including number `+` / `-` combinations and the extended verify scenario `update-expression-if-not-exists`.
-- Fix SET validation to be syntax-only (existing operands work in `c = c + :inc`), reject nested paths, snapshot evaluation across REMOVE/ADD/SET clauses, and preserve number precision in SET/ADD arithmetic.
+- DynamoDB `UpdateExpression`: `if_not_exists` in `SET` clauses, including number `+` / `-` arithmetic, with extended verify scenario coverage.
+
+### Changed
+
+- DynamoDB `SET` assignments on nested paths (for example `SET a.b = :v`) now return `ValidationException` instead of writing a literal top-level attribute name.
+- Go **1.25** is required to build the runtime.
+
+### Security
+
+- Refreshed npm lockfiles for Console and Serverless examples: bumped direct dependencies (Vite, react-router-dom) and applied `package.json` overrides for transitive packages in the Serverless v3 toolchain without moving to Serverless Framework v4.
+- Routine dependency updates for Go and JavaScript dependencies (Dependabot and manual bumps).
+
+### Fixed
+
+- Runtime passes `go vet` cleanly; CI runs `go vet` on the runtime module.
+- Lambda **python3** invoke on Windows tries `python` when `python3` is not on `PATH`.
+- Release workflow rehearsals on branch refs (no `v*` tag): GoReleaser snapshot builds and Docker smoke tests without writing registry build-cache manifests.
+
+### Documentation
+
+- Contributor and agent guidance (`AGENTS.md`, `CONTRIBUTING.md`, and related docs).
+- Public docs mirror and messaging sync checks restored in CI.

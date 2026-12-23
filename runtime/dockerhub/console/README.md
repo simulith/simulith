@@ -33,7 +33,7 @@ aws dynamodb list-tables --endpoint-url http://127.0.0.1:9080/runtime --region u
 
 **Stop:** `docker rm -f simulith-console simulith && docker network rm simulith-net`
 
-**GHCR:** `ghcr.io/simulith/console` · **Runtime-only (CLI/SDK):** use [`simulith/simulith`](https://hub.docker.com/r/simulith/simulith) without this image.
+**Runtime-only (CLI/SDK):** use [`simulith/simulith`](https://hub.docker.com/r/simulith/simulith) without this image.
 
 ---
 
