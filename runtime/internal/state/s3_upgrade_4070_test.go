@@ -17,8 +17,16 @@ import (
 func seedV04070EncodedObject(t *testing.T, store *SQLiteStore, bucket, key string, body []byte) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := store.CreateBucket(ctx, bucket); err != nil {
-		t.Fatalf("CreateBucket: %v", err)
+	dataDir := store.S3DataDir()
+	if err := os.MkdirAll(filepath.Join(dataDir, bucket), 0o755); err != nil {
+		t.Fatalf("mkdir bucket: %v", err)
+	}
+	now := time.Now().UTC()
+	if _, err := store.db.ExecContext(ctx,
+		`INSERT OR IGNORE INTO s3_buckets (name, created_at) VALUES (?, ?)`,
+		bucket, now.Format(time.RFC3339Nano),
+	); err != nil {
+		t.Fatalf("insert bucket: %v", err)
 	}
 	encPath, err := s3ObjectPathEncoded(store.S3DataDir(), bucket, key)
 	if err != nil {
@@ -32,7 +40,6 @@ func seedV04070EncodedObject(t *testing.T, store *SQLiteStore, bucket, key strin
 	}
 	sum := md5.Sum(body)
 	etag := hex.EncodeToString(sum[:])
-	now := time.Now().UTC()
 	if _, err := store.upsertObjectMetadata(ctx, bucket, key, "application/octet-stream", etag, int64(len(body)), now); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}

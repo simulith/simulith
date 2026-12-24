@@ -19,9 +19,6 @@ func openS3TestStore(t *testing.T) *SQLiteStore {
 		t.Fatalf("OpenSQLite: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.EnsureS3Layout(context.Background()); err != nil {
-		t.Fatalf("EnsureS3Layout: %v", err)
-	}
 	return store
 }
 

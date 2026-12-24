@@ -2,10 +2,10 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -207,6 +207,39 @@ func (s *SQLiteStore) s3RemovePriorAlternateLayouts(ctx context.Context, bucket,
 	}
 }
 
+func s3KeyMightShareDiskPath(excludeKey, otherKey string) bool {
+	if excludeKey == otherKey {
+		return false
+	}
+	if strings.Contains(excludeKey, ":") || strings.Contains(otherKey, ":") ||
+		strings.Contains(excludeKey, "%") || strings.Contains(otherKey, "%") {
+		return true
+	}
+	if strings.HasPrefix(excludeKey, otherKey+"/") || strings.HasPrefix(otherKey, excludeKey+"/") {
+		return true
+	}
+	return false
+}
+
+func s3OtherKeyClaimsDiskPath(dataDir, bucket, otherKey, absPath string) bool {
+	writePath, err := s3ObjectPathWrite(dataDir, bucket, otherKey)
+	if err != nil {
+		return false
+	}
+	if writePath == absPath {
+		return true
+	}
+	encPath, err := s3ObjectPathEncoded(dataDir, bucket, otherKey)
+	if err == nil && encPath == absPath {
+		return true
+	}
+	legPath, err := s3ObjectPathLegacy(dataDir, bucket, otherKey)
+	if err == nil && legPath == absPath && legPath == writePath {
+		return true
+	}
+	return false
+}
+
 func (s *SQLiteStore) s3DiskPathClaimedByOtherKey(ctx context.Context, dataDir, bucket, excludeKey, absPath string) bool {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT object_key FROM s3_objects WHERE bucket = ? AND object_key != ?`, bucket, excludeKey,
@@ -214,46 +247,21 @@ func (s *SQLiteStore) s3DiskPathClaimedByOtherKey(ctx context.Context, dataDir, 
 	if err != nil {
 		return true
 	}
-	var otherKeys []string
+	defer rows.Close()
 	for rows.Next() {
 		var otherKey string
 		if err := rows.Scan(&otherKey); err != nil {
-			_ = rows.Close()
 			return true
 		}
-		otherKeys = append(otherKeys, otherKey)
-	}
-	if err := rows.Close(); err != nil {
-		return true
+		if !s3KeyMightShareDiskPath(excludeKey, otherKey) {
+			continue
+		}
+		if s3OtherKeyClaimsDiskPath(dataDir, bucket, otherKey, absPath) {
+			return true
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return true
-	}
-	for _, otherKey := range otherKeys {
-		writePath, err := s3ObjectPathWrite(dataDir, bucket, otherKey)
-		if err == nil && writePath == absPath {
-			return true
-		}
-		var etag, updated string
-		var size int64
-		rowErr := s.db.QueryRowContext(ctx,
-			`SELECT etag, size, updated_at FROM s3_objects WHERE bucket = ? AND object_key = ?`,
-			bucket, otherKey,
-		).Scan(&etag, &size, &updated)
-		if errors.Is(rowErr, sql.ErrNoRows) {
-			continue
-		}
-		if rowErr != nil {
-			return true
-		}
-		ts, parseErr := parseSQLiteTime(updated)
-		if parseErr != nil {
-			continue
-		}
-		resolved, resolveErr := resolveS3ObjectDiskPath(dataDir, bucket, otherKey, etag, size, ts.UTC())
-		if resolveErr == nil && resolved == absPath {
-			return true
-		}
 	}
 	return false
 }
