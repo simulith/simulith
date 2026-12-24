@@ -252,6 +252,11 @@ func (s *SQLiteStore) s3DiskPathClaimedByOtherKey(ctx context.Context, dataDir, 
 		if err == nil && writePath == absPath {
 			return true
 		}
+		enc, encErr := s3ObjectPathEncoded(dataDir, bucket, otherKey)
+		leg, legErr := s3ObjectPathLegacy(dataDir, bucket, otherKey)
+		if !(encErr == nil && enc == absPath) && !(legErr == nil && leg == absPath) {
+			continue
+		}
 		var etag, updated string
 		var size int64
 		rowErr := s.db.QueryRowContext(ctx,
