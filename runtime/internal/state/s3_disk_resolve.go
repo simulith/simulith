@@ -2,6 +2,8 @@ package state
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -90,14 +92,31 @@ func resolveS3ObjectDiskPath(dataDir, bucket, key, etag string, size int64, upda
 	}
 
 	if etag != "" && !s3MultipartCompositeETag(etag) {
+		var etagMatches []s3DiskCandidate
 		for _, c := range found {
 			body, readErr := os.ReadFile(c.path)
 			if readErr != nil {
 				continue
 			}
 			if s3BodyMatchesETag(body, etag) {
-				return c.path, nil
+				etagMatches = append(etagMatches, c)
 			}
+		}
+		if len(etagMatches) == 1 {
+			return etagMatches[0].path, nil
+		}
+		if len(etagMatches) > 1 {
+			for _, c := range etagMatches {
+				if c.path == writePath {
+					return c.path, nil
+				}
+			}
+			for _, c := range etagMatches {
+				if c.kind == s3DiskPathLiteral {
+					return c.path, nil
+				}
+			}
+			return etagMatches[0].path, nil
 		}
 	}
 
@@ -195,25 +214,73 @@ func (s *SQLiteStore) s3DiskPathClaimedByOtherKey(ctx context.Context, dataDir, 
 	if err != nil {
 		return true
 	}
-	defer rows.Close()
+	var otherKeys []string
 	for rows.Next() {
 		var otherKey string
 		if err := rows.Scan(&otherKey); err != nil {
+			_ = rows.Close()
 			return true
 		}
-		cands, err := s3ObjectDiskPathCandidates(dataDir, bucket, otherKey)
-		if err != nil {
-			continue
-		}
+		otherKeys = append(otherKeys, otherKey)
+	}
+	if err := rows.Close(); err != nil {
+		return true
+	}
+	if err := rows.Err(); err != nil {
+		return true
+	}
+	for _, otherKey := range otherKeys {
 		writePath, err := s3ObjectPathWrite(dataDir, bucket, otherKey)
-		if err != nil {
+		if err == nil && writePath == absPath {
+			return true
+		}
+		var etag, updated string
+		var size int64
+		rowErr := s.db.QueryRowContext(ctx,
+			`SELECT etag, size, updated_at FROM s3_objects WHERE bucket = ? AND object_key = ?`,
+			bucket, otherKey,
+		).Scan(&etag, &size, &updated)
+		if errors.Is(rowErr, sql.ErrNoRows) {
 			continue
 		}
-		for _, c := range append(cands, writePath) {
-			if c == absPath {
-				return true
-			}
+		if rowErr != nil {
+			return true
+		}
+		ts, parseErr := parseSQLiteTime(updated)
+		if parseErr != nil {
+			continue
+		}
+		resolved, resolveErr := resolveS3ObjectDiskPath(dataDir, bucket, otherKey, etag, size, ts.UTC())
+		if resolveErr == nil && resolved == absPath {
+			return true
 		}
 	}
 	return false
+}
+
+func (s *SQLiteStore) s3AssertWritePathExclusive(ctx context.Context, bucket, excludeKey, writePath string) error {
+	if s.s3DiskPathClaimedByOtherKey(ctx, s.S3DataDir(), bucket, excludeKey, writePath) {
+		return ErrS3DiskPathCollision
+	}
+	return nil
+}
+
+func (s *SQLiteStore) removeObjectDiskFileIfUnshared(ctx context.Context, bucket string, obj S3Object) error {
+	dataDir := s.S3DataDir()
+	objectPath, err := resolveS3ObjectDiskPath(dataDir, bucket, obj.Key, obj.ETag, obj.Size, obj.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, ErrS3ObjectNotFound) {
+			return nil
+		}
+		return err
+	}
+	if s.s3DiskPathClaimedByOtherKey(ctx, dataDir, bucket, obj.Key, objectPath) {
+		return nil
+	}
+	bucketDir := filepath.Join(dataDir, bucket)
+	if err := removeS3ObjectPath(bucketDir, objectPath); err != nil {
+		return err
+	}
+	s3PruneEmptyDirs(filepath.Dir(objectPath), bucketDir)
+	return nil
 }

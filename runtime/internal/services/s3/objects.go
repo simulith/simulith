@@ -35,6 +35,8 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist.")
 		case errors.Is(err, state.ErrS3InvalidObjectKey):
 			writeError(w, http.StatusBadRequest, "InvalidRequest", "The specified key is not valid.")
+		case errors.Is(err, state.ErrS3DiskPathCollision):
+			writeError(w, http.StatusConflict, "Conflict", "The object path conflicts with another key.")
 		default:
 			h.Logger.Error("s3 PutObject failed", "bucket", bucket, "key", key, "error", err)
 			writeError(w, http.StatusInternalServerError, "InternalError", "failed to put object")
@@ -154,6 +156,8 @@ func writeObjectError(w http.ResponseWriter, h *Handler, bucket, key string, err
 		writeError(w, http.StatusNotFound, "NoSuchKey", "The specified key does not exist.")
 	case errors.Is(err, state.ErrS3InvalidObjectKey):
 		writeError(w, http.StatusBadRequest, "InvalidRequest", "The specified key is not valid.")
+	case errors.Is(err, state.ErrS3RangeReadInconsistent):
+		writeError(w, http.StatusPreconditionFailed, "PreconditionFailed", "The object content changed during the read.")
 	default:
 		h.Logger.Error("s3 object operation failed", "bucket", bucket, "key", key, "error", err)
 		writeError(w, http.StatusInternalServerError, "InternalError", "failed to access object")

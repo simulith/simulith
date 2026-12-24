@@ -95,10 +95,16 @@ func (s *SQLiteStore) PutObject(ctx context.Context, bucket, key string, body []
 var s3TestHookBeforeObjectMetadata func() error
 
 func (s *SQLiteStore) persistObjectBytes(ctx context.Context, bucket, key string, body []byte, contentType, etag string) (S3Object, error) {
+	if err := s.EnsureS3Layout(ctx); err != nil {
+		return S3Object{}, err
+	}
 	dataDir := s.S3DataDir()
 	prior, priorErr := s.HeadObject(ctx, bucket, key)
 	objectPath, err := s3ObjectPathWrite(dataDir, bucket, key)
 	if err != nil {
+		return S3Object{}, err
+	}
+	if err := s.s3AssertWritePathExclusive(ctx, bucket, key, objectPath); err != nil {
 		return S3Object{}, err
 	}
 
@@ -189,20 +195,46 @@ func (s *SQLiteStore) ReadS3ObjectRange(ctx context.Context, bucket string, obj 
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, ErrS3ObjectNotFound
-		}
-		return nil, err
-	}
-	defer f.Close()
+	return s3ReadFileRange(path, obj.Size, start, end)
+}
+
+func s3ReadFileRange(path string, expectSize, start, end int64) ([]byte, error) {
 	length := end - start + 1
-	buf := make([]byte, length)
-	if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+	for attempt := 0; attempt < 2; attempt++ {
+		f, err := os.Open(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil, ErrS3ObjectNotFound
+			}
+			return nil, err
+		}
+		st, statErr := f.Stat()
+		if statErr != nil {
+			_ = f.Close()
+			return nil, statErr
+		}
+		if st.Size() != expectSize {
+			_ = f.Close()
+			if attempt == 0 {
+				continue
+			}
+			return nil, ErrS3RangeReadInconsistent
+		}
+		buf := make([]byte, length)
+		n, readErr := f.ReadAt(buf, start)
+		_ = f.Close()
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, readErr
+		}
+		if int64(n) != length {
+			if attempt == 0 {
+				continue
+			}
+			return nil, ErrS3RangeReadInconsistent
+		}
+		return buf, nil
 	}
-	return buf, nil
+	return nil, ErrS3RangeReadInconsistent
 }
 
 // HeadObject returns object metadata without reading the full body.
@@ -278,7 +310,7 @@ func (s *SQLiteStore) deleteObject(ctx context.Context, bucket, key, versionID s
 		return err
 	}
 
-	if err := removeResolvedS3ObjectFile(s.S3DataDir(), bucket, obj); err != nil {
+	if err := s.removeObjectDiskFileIfUnshared(ctx, bucket, obj); err != nil {
 		return err
 	}
 	return nil
@@ -359,22 +391,6 @@ func s3KeyRelNotCreatableOnHost(rel string) bool {
 		}
 	}
 	return false
-}
-
-func removeResolvedS3ObjectFile(dataDir, bucket string, obj S3Object) error {
-	bucketDir := filepath.Join(dataDir, bucket)
-	objectPath, err := resolveS3ObjectDiskPath(dataDir, bucket, obj.Key, obj.ETag, obj.Size, obj.UpdatedAt)
-	if err != nil {
-		if errors.Is(err, ErrS3ObjectNotFound) {
-			return nil
-		}
-		return err
-	}
-	if err := removeS3ObjectPath(bucketDir, objectPath); err != nil {
-		return err
-	}
-	s3PruneEmptyDirs(filepath.Dir(objectPath), bucketDir)
-	return nil
 }
 
 func s3PruneEmptyDirs(dir, stopAt string) {

@@ -44,8 +44,10 @@ func (s *SQLiteStore) S3DataDir() string {
 
 // EnsureS3Layout creates the on-disk object store root if missing.
 func (s *SQLiteStore) EnsureS3Layout(ctx context.Context) error {
-	_ = ctx
-	return os.MkdirAll(s.S3DataDir(), 0o755)
+	if err := os.MkdirAll(s.S3DataDir(), 0o755); err != nil {
+		return err
+	}
+	return s.s3MaybeMigrateLinuxLiteralLayout(ctx)
 }
 
 // ClearS3 removes bucket and object metadata plus on-disk object files.
