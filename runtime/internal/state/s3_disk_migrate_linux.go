@@ -71,10 +71,14 @@ func (s *SQLiteStore) s3TryMigrateOneLinuxLiteralObject(dataDir, bucket, key str
 // s3MkdirAllForObjectFile creates parent directories unless a path component is a regular file.
 func s3MkdirAllForObjectFile(dir string) error {
 	dir = filepath.Clean(dir)
-	if dir == "." || dir == "" {
+	if dir == "." || dir == "" || dir == string(filepath.Separator) {
 		return nil
 	}
-	if err := s3MkdirAllForObjectFile(filepath.Dir(dir)); err != nil {
+	parent := filepath.Dir(dir)
+	if parent == dir {
+		return nil
+	}
+	if err := s3MkdirAllForObjectFile(parent); err != nil {
 		return err
 	}
 	if st, err := os.Stat(dir); err == nil {
