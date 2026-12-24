@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -221,23 +222,6 @@ func s3KeyMightShareDiskPath(excludeKey, otherKey string) bool {
 	return false
 }
 
-func s3OtherKeyClaimsDiskPath(dataDir, bucket, otherKey, absPath string) bool {
-	writePath, err := s3ObjectPathWrite(dataDir, bucket, otherKey)
-	if err != nil {
-		return false
-	}
-	if writePath == absPath {
-		return true
-	}
-	encPath, err := s3ObjectPathEncoded(dataDir, bucket, otherKey)
-	if err == nil && encPath == absPath && encPath != writePath {
-		if _, statErr := os.Stat(writePath); statErr != nil {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *SQLiteStore) s3DiskPathClaimedByOtherKey(ctx context.Context, dataDir, bucket, excludeKey, absPath string) bool {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT object_key FROM s3_objects WHERE bucket = ? AND object_key != ?`, bucket, excludeKey,
@@ -245,21 +229,49 @@ func (s *SQLiteStore) s3DiskPathClaimedByOtherKey(ctx context.Context, dataDir, 
 	if err != nil {
 		return true
 	}
-	defer rows.Close()
+	var otherKeys []string
 	for rows.Next() {
 		var otherKey string
 		if err := rows.Scan(&otherKey); err != nil {
+			_ = rows.Close()
 			return true
 		}
 		if !s3KeyMightShareDiskPath(excludeKey, otherKey) {
 			continue
 		}
-		if s3OtherKeyClaimsDiskPath(dataDir, bucket, otherKey, absPath) {
-			return true
-		}
+		otherKeys = append(otherKeys, otherKey)
+	}
+	if err := rows.Close(); err != nil {
+		return true
 	}
 	if err := rows.Err(); err != nil {
 		return true
+	}
+	for _, otherKey := range otherKeys {
+		writePath, err := s3ObjectPathWrite(dataDir, bucket, otherKey)
+		if err == nil && writePath == absPath {
+			return true
+		}
+		var etag, updated string
+		var size int64
+		rowErr := s.db.QueryRowContext(ctx,
+			`SELECT etag, size, updated_at FROM s3_objects WHERE bucket = ? AND object_key = ?`,
+			bucket, otherKey,
+		).Scan(&etag, &size, &updated)
+		if errors.Is(rowErr, sql.ErrNoRows) {
+			continue
+		}
+		if rowErr != nil {
+			return true
+		}
+		ts, parseErr := parseSQLiteTime(updated)
+		if parseErr != nil {
+			continue
+		}
+		resolved, resolveErr := resolveS3ObjectDiskPath(dataDir, bucket, otherKey, etag, size, ts.UTC())
+		if resolveErr == nil && resolved == absPath {
+			return true
+		}
 	}
 	return false
 }
