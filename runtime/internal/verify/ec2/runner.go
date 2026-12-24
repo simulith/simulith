@@ -17,16 +17,16 @@ const defaultSimulithEndpoint = "http://127.0.0.1:4566"
 
 // Options configures an EC2 compute compatibility verify run.
 type Options struct {
-	Region           string
-	SimulithEndpoint string
-	SkipAWS          bool
-	Filter           string
+	Region               string
+	SimulithEndpoint     string
+	SkipAWS              bool
+	Filter               string
 	SkipAWSCleanup       bool
 	DisableStrictCleanup bool
 	Output               io.Writer
 
-	NewAWSClient      func(ctx context.Context, region string) (*awsec2.Client, error)
-	NewSimulithClient func(ctx context.Context, region, endpoint string) (*awsec2.Client, error)
+	NewAWSClient         func(ctx context.Context, region string) (*awsec2.Client, error)
+	NewSimulithClient    func(ctx context.Context, region, endpoint string) (*awsec2.Client, error)
 	NewAWSSSMClient      func(ctx context.Context, region string) (*awsssm.Client, error)
 	NewSimulithSSMClient func(ctx context.Context, region, endpoint string) (*awsssm.Client, error)
 }
@@ -121,16 +121,35 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 	}
 
 	fmt.Fprintf(opts.Output, "\n%d passed, %d failed\n", report.Passed, report.Failed)
+	env.cleanupRemainingSim()
 	env.cleanupRemainingAWS()
 	if env.strictCleanup {
+		for _, v := range env.simVolumes {
+			env.appendCleanupFailed("simulith:volume:" + v.volumeID)
+		}
+		for _, name := range env.simASGs {
+			env.appendCleanupFailed("simulith:asg:" + name)
+		}
+		for _, id := range env.simInstances {
+			env.appendCleanupFailed("simulith:instance:" + id)
+		}
+		for _, lt := range env.simLaunchTemplates {
+			env.appendCleanupFailed("simulith:launch-template:" + lt)
+		}
+		for _, kp := range env.simKeyPairs {
+			env.appendCleanupFailed("simulith:key-pair:" + kp)
+		}
+		for _, vpcID := range env.simVPCs {
+			env.appendCleanupFailed("simulith:vpc:" + vpcID)
+		}
 		for _, v := range env.awsVolumes {
-			env.cleanupFailed = append(env.cleanupFailed, "aws:volume:"+v.volumeID)
+			env.appendCleanupFailed("aws:volume:" + v.volumeID)
 		}
 		for _, id := range env.awsInstances {
-			env.cleanupFailed = append(env.cleanupFailed, "aws:instance:"+id)
+			env.appendCleanupFailed("aws:instance:" + id)
 		}
 		for _, vpcID := range env.awsVPCs {
-			env.cleanupFailed = append(env.cleanupFailed, "aws:vpc:"+vpcID)
+			env.appendCleanupFailed("aws:vpc:" + vpcID)
 		}
 	}
 	report.CleanupFailed = append(report.CleanupFailed, env.cleanupFailed...)
@@ -209,23 +228,29 @@ func filteredScenarios(prefix string) []scenario {
 }
 
 type env struct {
-	ctx            context.Context
-	aws            *awsec2.Client
-	awsSSM         *awsssm.Client
-	simSSM         *awsssm.Client
-	sim            *awsec2.Client
-	skipAWS        bool
-	skipAWSCleanup bool
-	strictCleanup  bool
-	namePrefix     string
-	region         string
-	simEndpoint    string
-	output         io.Writer
-	awsInstances   []string
-	awsVPCs        []string
-	awsVolumes     []awsVolumeTrack
-	cleanupCtx     context.Context
-	cleanupFailed  []string
+	ctx                context.Context
+	aws                *awsec2.Client
+	awsSSM             *awsssm.Client
+	simSSM             *awsssm.Client
+	sim                *awsec2.Client
+	skipAWS            bool
+	skipAWSCleanup     bool
+	strictCleanup      bool
+	namePrefix         string
+	region             string
+	simEndpoint        string
+	output             io.Writer
+	awsInstances       []string
+	awsVPCs            []string
+	awsVolumes         []awsVolumeTrack
+	simInstances       []string
+	simVPCs            []string
+	simVolumes         []awsVolumeTrack
+	simLaunchTemplates []string
+	simASGs            []string
+	simKeyPairs        []string
+	cleanupCtx         context.Context
+	cleanupFailed      []string
 }
 
 func (env *env) resourceName(suffix string) string {

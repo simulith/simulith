@@ -124,21 +124,37 @@ func (env *env) ebsVolumeAttachLifecycle(client *awsec2.Client, stack *instanceS
 		az = env.region + "a"
 	}
 
-	volOut, err := client.CreateVolume(env.ctx, &awsec2.CreateVolumeInput{
-		AvailabilityZone: aws.String(az),
-		Size:             aws.Int32(8),
-		VolumeType:       types.VolumeTypeGp3,
+	createCtx, createCancel := env.createCallCtx()
+	defer createCancel()
+	volOut, err := client.CreateVolume(createCtx, &awsec2.CreateVolumeInput{
+		AvailabilityZone:  aws.String(az),
+		Size:              aws.Int32(8),
+		VolumeType:        types.VolumeTypeGp3,
 		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeVolume, "ebs"),
 	})
+	volID := ""
+	if volOut != nil {
+		volID = aws.ToString(volOut.VolumeId)
+	}
+	if volID != "" {
+		if env.isAWSClient(client) {
+			env.registerAWSVolume(volID, "")
+		} else {
+			env.registerSimVolume(volID, "")
+		}
+	}
 	if err != nil {
+		if volID != "" {
+			_ = env.cleanupVolume(client, volID, "")
+		}
 		return fmt.Errorf("create volume: %w", err)
 	}
-	volID := aws.ToString(volOut.VolumeId)
 	if volID == "" {
 		return fmt.Errorf("create volume: missing volume id")
 	}
-	if env.isAWSClient(client) {
-		env.registerAWSVolume(volID, "")
+	if err := env.failIfScenarioCancelled(); err != nil {
+		_ = env.cleanupVolume(client, volID, "")
+		return err
 	}
 	defer func() {
 		_ = env.cleanupVolume(client, volID, stack.instanceID)
@@ -326,16 +342,32 @@ type instanceStack struct {
 }
 
 func (env *env) launchInstance(client *awsec2.Client, ami, tag string) (*instanceStack, error) {
-	vpcOut, err := client.CreateVpc(env.ctx, &awsec2.CreateVpcInput{
+	createCtx, createCancel := env.createCallCtx()
+	defer createCancel()
+	vpcOut, err := client.CreateVpc(createCtx, &awsec2.CreateVpcInput{
 		CidrBlock:         aws.String(verifyCIDR),
 		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeVpc, tag),
 	})
+	vpcID := ""
+	if vpcOut != nil && vpcOut.Vpc != nil {
+		vpcID = aws.ToString(vpcOut.Vpc.VpcId)
+	}
+	if vpcID != "" {
+		if env.isAWSClient(client) {
+			env.registerAWSVPC(vpcID)
+		} else {
+			env.registerSimVPC(vpcID)
+		}
+	}
 	if err != nil {
+		if vpcID != "" {
+			env.teardownStack(client, "", vpcID)
+		}
 		return nil, fmt.Errorf("create vpc: %w", err)
 	}
-	vpcID := aws.ToString(vpcOut.Vpc.VpcId)
-	if env.isAWSClient(client) {
-		env.registerAWSVPC(vpcID)
+	if err := env.failIfScenarioCancelled(); err != nil {
+		env.teardownStack(client, "", vpcID)
+		return nil, err
 	}
 
 	az, err := env.pickSubnetAZ(client)
@@ -343,19 +375,29 @@ func (env *env) launchInstance(client *awsec2.Client, ami, tag string) (*instanc
 		env.teardownStack(client, "", vpcID)
 		return nil, err
 	}
-	subOut, err := client.CreateSubnet(env.ctx, &awsec2.CreateSubnetInput{
+	subCreateCtx, subCancel := env.createCallCtx()
+	subOut, err := client.CreateSubnet(subCreateCtx, &awsec2.CreateSubnetInput{
 		VpcId:             aws.String(vpcID),
 		CidrBlock:         aws.String(verifySubnetCIDR),
 		AvailabilityZone:  aws.String(az),
 		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeSubnet, tag),
 	})
+	subCancel()
 	if err != nil {
 		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("create subnet: %w", err)
 	}
 	subnetID := aws.ToString(subOut.Subnet.SubnetId)
+	if err := waitSubnetAvailable(env.ctx, client, subnetID); err != nil {
+		env.teardownStack(client, "", vpcID)
+		return nil, fmt.Errorf("wait subnet available: %w", err)
+	}
+	if err := env.failIfScenarioCancelled(); err != nil {
+		env.teardownStack(client, "", vpcID)
+		return nil, err
+	}
 
-	runOut, err := client.RunInstances(env.ctx, &awsec2.RunInstancesInput{
+	runOut, err := env.runInstancesAfterSubnet(client, &awsec2.RunInstancesInput{
 		ImageId:           aws.String(ami),
 		InstanceType:      types.InstanceType(verifyInstanceType),
 		MinCount:          aws.Int32(1),
@@ -363,16 +405,31 @@ func (env *env) launchInstance(client *awsec2.Client, ami, tag string) (*instanc
 		SubnetId:          aws.String(subnetID),
 		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeInstance, tag),
 	})
+	instanceID := ""
+	if runOut != nil {
+		if inst := firstRunInstance(runOut); inst != nil {
+			instanceID = aws.ToString(inst.InstanceId)
+		}
+	}
+	if instanceID != "" {
+		if env.isAWSClient(client) {
+			env.registerAWSInstance(instanceID)
+		} else {
+			env.registerSimInstance(instanceID)
+		}
+	}
 	if err != nil {
-		env.teardownStack(client, "", vpcID)
+		env.teardownStack(client, instanceID, vpcID)
 		return nil, fmt.Errorf("run instances: %w", err)
 	}
-	inst := firstRunInstance(runOut)
-	if inst == nil || aws.ToString(inst.InstanceId) == "" {
+	if instanceID == "" {
 		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("run instances: missing instance id")
 	}
-	instanceID := aws.ToString(inst.InstanceId)
+	if err := env.failIfScenarioCancelled(); err != nil {
+		env.teardownStack(client, instanceID, vpcID)
+		return nil, err
+	}
 	existIn := &awsec2.DescribeInstancesInput{InstanceIds: []string{instanceID}}
 	if err := awsec2.NewInstanceExistsWaiter(client).Wait(env.ctx, existIn, awsCleanupTimeout); err != nil {
 		env.teardownStack(client, instanceID, vpcID)
@@ -383,7 +440,6 @@ func (env *env) launchInstance(client *awsec2.Client, ami, tag string) (*instanc
 			env.teardownStack(client, instanceID, vpcID)
 			return nil, fmt.Errorf("wait instance running: %w", err)
 		}
-		env.registerAWSInstance(instanceID)
 	}
 	stack := &instanceStack{
 		instanceID: instanceID,
@@ -411,7 +467,13 @@ func (env *env) teardownStack(client *awsec2.Client, instanceID, vpcID string) {
 	if env.isAWSClient(client) {
 		if err := teardownAWS(parent, client, instanceID, vpcID); err != nil {
 			fmt.Fprintf(env.output, "  warn: AWS teardown failed (instance=%s vpc=%s): %v\n", instanceID, vpcID, err)
-				return
+			if instanceID != "" {
+				env.appendCleanupFailed("aws:instance:" + instanceID)
+			}
+			if vpcID != "" {
+				env.appendCleanupFailed("aws:vpc:" + vpcID)
+			}
+			return
 		}
 		if vpcID != "" {
 			env.untrackAWSVPC(vpcID)
@@ -423,6 +485,19 @@ func (env *env) teardownStack(client *awsec2.Client, instanceID, vpcID string) {
 	}
 	if err := teardownSim(parent, client, instanceID, vpcID); err != nil {
 		fmt.Fprintf(env.output, "  warn: Simulith teardown failed (instance=%s vpc=%s): %v\n", instanceID, vpcID, err)
+		if instanceID != "" {
+			env.appendCleanupFailed("simulith:instance:" + instanceID)
+		}
+		if vpcID != "" {
+			env.appendCleanupFailed("simulith:vpc:" + vpcID)
+		}
+		return
+	}
+	if vpcID != "" {
+		env.untrackSimVPC(vpcID)
+	}
+	if instanceID != "" {
+		env.untrackSimInstance(instanceID)
 	}
 }
 

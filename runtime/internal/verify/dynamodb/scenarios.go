@@ -60,16 +60,21 @@ func scenarioCreateDescribeTable(env *env) error {
 	defer env.cleanupAWS(table)
 
 	if err := runSimWithRetry("create table", func() error {
-		return createHashTable(env.ctx, env.sim, table, "Artist")
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createHashTable(ctx, env.sim, table, "Artist")
+		})
 	}); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
+	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
+		return err
+	}
 	if !env.skipAWS {
-		if err := createHashTableAWS(env.ctx, env.aws, table, "Artist"); err != nil {
+		if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+			return createHashTable(ctx, env.aws, table, "Artist")
+		}); err != nil {
 			return fmt.Errorf("aws create table: %w", err)
 		}
-		env.registerAWSTable(table)
 		if err := waitTableActive(env.ctx, env.aws, table); err != nil {
 			return fmt.Errorf("aws wait table: %w", err)
 		}
@@ -271,6 +276,7 @@ func (env *env) cleanupAWS(table string) {
 	}
 	if err := deleteTableAWS(env.cleanupParentCtx(), env.aws, table); err != nil {
 		fmt.Fprintf(env.output, "  warn: could not delete AWS table %q: %v\n", table, err)
+		env.appendCleanupFailed("aws:table:" + table)
 		return
 	}
 	env.untrackAWSTable(table)
@@ -278,21 +284,23 @@ func (env *env) cleanupAWS(table string) {
 
 func setupHashTable(env *env, table, hash string) error {
 	if err := runSimWithRetry("create table", func() error {
-		return createHashTable(env.ctx, env.sim, table, hash)
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createHashTable(ctx, env.sim, table, hash)
+		})
 	}); err != nil {
 		return err
 	}
 	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
 	if env.skipAWS {
 		return nil
 	}
-	if err := createHashTableAWS(env.ctx, env.aws, table, hash); err != nil {
+	if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+		return createHashTable(ctx, env.aws, table, hash)
+	}); err != nil {
 		return fmt.Errorf("aws create table: %w", err)
 	}
-	env.registerAWSTable(table)
 	if err := waitTableActive(env.ctx, env.aws, table); err != nil {
 		return fmt.Errorf("aws wait table: %w", err)
 	}
@@ -316,18 +324,23 @@ func waitTableReady(ctx context.Context, client *dynamodb.Client, table string) 
 
 func createCompositeTable(env *env, table, hash, rangeKey string) error {
 	if err := runSimWithRetry("create table", func() error {
-		return createHashRangeTable(env.ctx, env.sim, table, hash, rangeKey)
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createHashRangeTable(ctx, env.sim, table, hash, rangeKey)
+		})
 	}); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
+	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
+		return err
+	}
 	if env.skipAWS {
 		return nil
 	}
-	if err := createHashRangeTableAWS(env.ctx, env.aws, table, hash, rangeKey); err != nil {
+	if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+		return createHashRangeTable(ctx, env.aws, table, hash, rangeKey)
+	}); err != nil {
 		return fmt.Errorf("aws create table: %w", err)
 	}
-	env.registerAWSTable(table)
 	if err := waitTableActive(env.ctx, env.aws, table); err != nil {
 		return fmt.Errorf("aws wait table: %w", err)
 	}
@@ -625,18 +638,23 @@ func isConditionalCheckFailed(err error) bool {
 
 func setupGSITable(env *env, table, pkAttr string) error {
 	if err := runSimWithRetry("create gsi table", func() error {
-		return createGSITable(env.ctx, env.sim, table, pkAttr)
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createGSITable(ctx, env.sim, table, pkAttr)
+		})
 	}); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
+	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
+		return err
+	}
 	if env.skipAWS {
 		return nil
 	}
-	if err := createGSITable(env.ctx, env.aws, table, pkAttr); err != nil {
+	if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+		return createGSITable(ctx, env.aws, table, pkAttr)
+	}); err != nil {
 		return fmt.Errorf("aws create gsi table: %w", err)
 	}
-	env.registerAWSTable(table)
 	if err := waitTableActive(env.ctx, env.aws, table); err != nil {
 		return fmt.Errorf("aws wait gsi table: %w", err)
 	}
@@ -1151,10 +1169,10 @@ func scenarioUpdateExpressionIfNotExists(env *env) error {
 			"#prev": "PrevVal",
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":def":  &types.AttributeValueMemberS{Value: "unnamed"},
-			":inc":  &types.AttributeValueMemberN{Value: "3"},
-			":one":  &types.AttributeValueMemberN{Value: "1"},
-			":z":    &types.AttributeValueMemberS{Value: "missing"},
+			":def": &types.AttributeValueMemberS{Value: "unnamed"},
+			":inc": &types.AttributeValueMemberN{Value: "3"},
+			":one": &types.AttributeValueMemberN{Value: "1"},
+			":z":   &types.AttributeValueMemberS{Value: "missing"},
 		},
 		ReturnValues: types.ReturnValueAllNew,
 	}

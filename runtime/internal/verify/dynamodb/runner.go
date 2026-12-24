@@ -242,6 +242,7 @@ func (env *env) cleanupSim(table string) {
 	}
 	if err := deleteTableSim(env.cleanupParentCtx(), env.sim, table); err != nil {
 		fmt.Fprintf(env.output, "  warn: could not delete Simulith table %q: %v\n", table, err)
+		env.appendCleanupFailed("simulith:table:" + table)
 		return
 	}
 	env.untrackSimTable(table)

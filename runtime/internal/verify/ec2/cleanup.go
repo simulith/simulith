@@ -82,7 +82,11 @@ func (env *env) cleanupVolume(client *awsec2.Client, volumeID, instanceID string
 		})
 	}
 	_, err := client.DeleteVolume(ctx, &awsec2.DeleteVolumeInput{VolumeId: aws.String(volumeID)})
-	return err
+	if err != nil {
+		return err
+	}
+	env.untrackSimVolume(volumeID)
+	return nil
 }
 
 func deleteVolumeAWS(parent context.Context, client *awsec2.Client, volumeID, instanceID string) error {

@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -12,16 +13,26 @@ const verifyOpenSSHPub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UO
 
 func scenarioEC2KeyPairLifecycle(env *env) error {
 	name := env.resourceName("key")
-	_, err := env.sim.ImportKeyPair(env.ctx, &awsec2.ImportKeyPairInput{
+	createCtx, createCancel := env.createCallCtx()
+	_, err := env.sim.ImportKeyPair(createCtx, &awsec2.ImportKeyPairInput{
 		KeyName:           aws.String(name),
 		PublicKeyMaterial: []byte(verifyOpenSSHPub),
 	})
+	createCancel()
+	env.registerSimKeyPair(name)
 	if err != nil {
 		return fmt.Errorf("import key pair: %w", err)
 	}
 	defer func() {
-		_, _ = env.sim.DeleteKeyPair(env.ctx, &awsec2.DeleteKeyPairInput{KeyName: aws.String(name)})
+		parent := env.cleanupParentCtx()
+		ctx, cancel := context.WithTimeout(parent, awsCleanupTimeout)
+		defer cancel()
+		_, _ = env.sim.DeleteKeyPair(ctx, &awsec2.DeleteKeyPairInput{KeyName: aws.String(name)})
+		env.untrackSimKeyPair(name)
 	}()
+	if err := env.failIfScenarioCancelled(); err != nil {
+		return err
+	}
 
 	desc, err := env.sim.DescribeKeyPairs(env.ctx, &awsec2.DescribeKeyPairsInput{
 		KeyNames: []string{name},
@@ -87,21 +98,25 @@ func scenarioEC2DescribeImages(env *env) error {
 
 func scenarioEC2LaunchTemplateLifecycle(env *env) error {
 	ltName := env.resourceName("lt-catalog")
-	createOut, err := env.sim.CreateLaunchTemplate(env.ctx, &awsec2.CreateLaunchTemplateInput{
+	createCtx, createCancel := env.createCallCtx()
+	createOut, err := env.sim.CreateLaunchTemplate(createCtx, &awsec2.CreateLaunchTemplateInput{
 		LaunchTemplateName: aws.String(ltName),
 		LaunchTemplateData: &types.RequestLaunchTemplateData{
 			ImageId:      aws.String(simOnlyAMI),
 			InstanceType: types.InstanceType(verifyInstanceType),
 		},
 	})
+	createCancel()
+	env.registerSimLaunchTemplate(ltName)
 	if err != nil {
 		return fmt.Errorf("create launch template: %w", err)
 	}
 	defer func() {
-		_, _ = env.sim.DeleteLaunchTemplate(env.ctx, &awsec2.DeleteLaunchTemplateInput{
-			LaunchTemplateName: aws.String(ltName),
-		})
+		_ = env.deleteSimLaunchTemplate(ltName)
 	}()
+	if err := env.failIfScenarioCancelled(); err != nil {
+		return err
+	}
 
 	if createOut.LaunchTemplate == nil || aws.ToString(createOut.LaunchTemplate.LaunchTemplateName) != ltName {
 		return fmt.Errorf("create launch template: unexpected response")
