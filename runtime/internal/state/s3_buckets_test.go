@@ -77,6 +77,16 @@ func TestS3Store_deleteBucket_notFound(t *testing.T) {
 	}
 }
 
+func TestS3Store_createBucket_rejectsUnsafeName(t *testing.T) {
+	t.Parallel()
+	store := openS3TestStore(t)
+	for _, name := range []string{"", "..", "foo/bar", `_blobs`, `bad..name`} {
+		if _, err := store.CreateBucket(context.Background(), name); err != ErrS3InvalidBucketName {
+			t.Fatalf("CreateBucket(%q) err = %v, want ErrS3InvalidBucketName", name, err)
+		}
+	}
+}
+
 func TestS3Store_deleteBucket_notEmpty(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

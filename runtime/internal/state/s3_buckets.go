@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,9 @@ func (s *SQLiteStore) GetBucket(ctx context.Context, name string) (*S3Bucket, er
 // CreateBucket registers bucket metadata and creates the on-disk prefix directory.
 // Existing buckets owned by this store are returned without error (idempotent).
 func (s *SQLiteStore) CreateBucket(ctx context.Context, name string) (S3Bucket, error) {
+	if err := validateS3BucketStorageName(name); err != nil {
+		return S3Bucket{}, err
+	}
 	if existing, err := s.GetBucket(ctx, name); err == nil {
 		return *existing, nil
 	} else if !errors.Is(err, ErrS3BucketNotFound) {
@@ -105,6 +109,20 @@ func s3BucketDirEmpty(dir string) (bool, error) {
 		return false, err
 	}
 	return len(entries) == 0, nil
+}
+
+func validateS3BucketStorageName(name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ErrS3InvalidBucketName
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "/") || strings.Contains(name, `\`) {
+		return ErrS3InvalidBucketName
+	}
+	if strings.EqualFold(name, "_blobs") {
+		return ErrS3InvalidBucketName
+	}
+	return nil
 }
 
 func parseSQLiteTime(raw string) (time.Time, error) {

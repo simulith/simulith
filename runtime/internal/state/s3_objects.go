@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,11 +123,36 @@ func (s *SQLiteStore) GetObject(ctx context.Context, bucket, key string) (S3Obje
 	if err != nil {
 		return S3Object{}, nil, err
 	}
-	body, err := readS3ObjectBytes(s.S3DataDir(), bucket, obj.Key)
+	body, err := readS3ObjectBytesForETag(s.S3DataDir(), bucket, obj.Key, obj.ETag, obj.Size)
 	if err != nil {
 		return S3Object{}, nil, err
 	}
 	return obj, body, nil
+}
+
+// ReadS3ObjectRange reads a byte subrange from the resolved on-disk object file.
+func (s *SQLiteStore) ReadS3ObjectRange(ctx context.Context, bucket string, obj S3Object, start, end int64) ([]byte, error) {
+	if end < start || start < 0 {
+		return nil, ErrS3ObjectNotFound
+	}
+	path, err := resolveS3ObjectDiskPath(s.S3DataDir(), bucket, obj.Key, obj.ETag, obj.Size)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, ErrS3ObjectNotFound
+		}
+		return nil, err
+	}
+	defer f.Close()
+	length := end - start + 1
+	buf := make([]byte, length)
+	if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return buf, nil
 }
 
 // HeadObject returns object metadata without reading the full body.
@@ -183,17 +209,15 @@ func (s *SQLiteStore) deleteObject(ctx context.Context, bucket, key, versionID s
 		return err
 	}
 
-	if strings.TrimSpace(versionID) != "" {
-		obj, err := s.HeadObject(ctx, bucket, key)
-		if errors.Is(err, ErrS3ObjectNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if !s3VersionIDMatches(obj.VersionID, versionID) {
-			return nil
-		}
+	obj, err := s.HeadObject(ctx, bucket, key)
+	if errors.Is(err, ErrS3ObjectNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(versionID) != "" && !s3VersionIDMatches(obj.VersionID, versionID) {
+		return nil
 	}
 
 	_, err = s.db.ExecContext(ctx,
@@ -204,7 +228,7 @@ func (s *SQLiteStore) deleteObject(ctx context.Context, bucket, key, versionID s
 		return err
 	}
 
-	if err := removeS3ObjectFiles(s.S3DataDir(), bucket, key); err != nil {
+	if err := removeResolvedS3ObjectFile(s.S3DataDir(), bucket, obj); err != nil {
 		return err
 	}
 	return nil
@@ -228,7 +252,7 @@ func normalizeObjectKey(key string) (string, error) {
 }
 
 func s3ObjectPath(dataDir, bucket, key string) (string, error) {
-	return s3ObjectPathWithEncoding(dataDir, bucket, key, true)
+	return s3ObjectPathWithEncoding(dataDir, bucket, key, s3DiskEncodeSegments())
 }
 
 func s3ObjectPathLegacy(dataDir, bucket, key string) (string, error) {
@@ -258,26 +282,51 @@ func s3ObjectPathValidate(bucketDir, full, key string) (string, error) {
 	return full, nil
 }
 
-func readS3ObjectBytes(dataDir, bucket, key string) ([]byte, error) {
-	candidatePaths, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+func readS3ObjectBytesForETag(dataDir, bucket, key, etag string, size int64) ([]byte, error) {
+	path, err := resolveS3ObjectDiskPath(dataDir, bucket, key, etag, size)
 	if err != nil {
 		return nil, err
 	}
+	return os.ReadFile(path)
+}
+
+func resolveS3ObjectDiskPath(dataDir, bucket, key, etag string, size int64) (string, error) {
+	candidatePaths, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+	if err != nil {
+		return "", err
+	}
 	var lastErr error
 	for _, objectPath := range candidatePaths {
-		body, err := os.ReadFile(objectPath)
-		if err == nil {
-			return body, nil
+		info, statErr := os.Stat(objectPath)
+		if statErr != nil {
+			if os.IsNotExist(statErr) {
+				lastErr = statErr
+				continue
+			}
+			return "", statErr
 		}
-		if !os.IsNotExist(err) {
-			return nil, err
+		if etag != "" {
+			if s3MultipartCompositeETag(etag) {
+				if info.Size() == size {
+					return objectPath, nil
+				}
+				continue
+			}
+			body, readErr := os.ReadFile(objectPath)
+			if readErr != nil {
+				return "", readErr
+			}
+			if s3BodyMatchesETag(body, etag) {
+				return objectPath, nil
+			}
+			continue
 		}
-		lastErr = err
+		return objectPath, nil
 	}
 	if lastErr != nil {
-		return nil, ErrS3ObjectNotFound
+		return "", ErrS3ObjectNotFound
 	}
-	return nil, ErrS3ObjectNotFound
+	return "", ErrS3ObjectNotFound
 }
 
 func removeS3ObjectPath(bucketDir, objectPath string) error {
@@ -301,29 +350,19 @@ func s3KeyRelNotCreatableOnHost(rel string) bool {
 	return false
 }
 
-func removeS3ObjectFiles(dataDir, bucket, key string) error {
+func removeResolvedS3ObjectFile(dataDir, bucket string, obj S3Object) error {
 	bucketDir := filepath.Join(dataDir, bucket)
-	candidatePaths, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+	objectPath, err := resolveS3ObjectDiskPath(dataDir, bucket, obj.Key, obj.ETag, obj.Size)
 	if err != nil {
+		if errors.Is(err, ErrS3ObjectNotFound) {
+			return nil
+		}
 		return err
 	}
-	seen := make(map[string]struct{})
-	var removed string
-	for _, objectPath := range candidatePaths {
-		if _, ok := seen[objectPath]; ok {
-			continue
-		}
-		seen[objectPath] = struct{}{}
-		if err := removeS3ObjectPath(bucketDir, objectPath); err != nil {
-			return err
-		}
-		if removed == "" {
-			removed = objectPath
-		}
+	if err := removeS3ObjectPath(bucketDir, objectPath); err != nil {
+		return err
 	}
-	if removed != "" {
-		s3PruneEmptyDirs(filepath.Dir(removed), filepath.Join(dataDir, bucket))
-	}
+	s3PruneEmptyDirs(filepath.Dir(objectPath), bucketDir)
 	return nil
 }
 

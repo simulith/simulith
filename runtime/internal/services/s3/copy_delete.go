@@ -146,8 +146,8 @@ func parseCopySource(raw string) (bucket, key string, ok bool) {
 		raw = decoded
 	}
 	raw = strings.TrimPrefix(raw, "/")
-	if i := strings.Index(raw, "?"); i >= 0 {
-		raw = raw[:i]
+	if v := parseCopySourceVersionQuery(raw); v.found {
+		raw = v.pathWithoutQuery
 	}
 	parts := strings.SplitN(raw, "/", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
@@ -158,4 +158,19 @@ func parseCopySource(raw string) (bucket, key string, ok bool) {
 		return "", "", false
 	}
 	return bucket, parts[1], true
+}
+
+type copySourceVersionTrim struct {
+	pathWithoutQuery string
+	found            bool
+}
+
+// parseCopySourceVersionQuery strips only an unencoded ?versionId= query suffix.
+func parseCopySourceVersionQuery(raw string) copySourceVersionTrim {
+	lower := strings.ToLower(raw)
+	const needle = "?versionid="
+	if i := strings.LastIndex(lower, needle); i >= 0 {
+		return copySourceVersionTrim{pathWithoutQuery: raw[:i], found: true}
+	}
+	return copySourceVersionTrim{pathWithoutQuery: raw, found: false}
 }

@@ -61,11 +61,11 @@ npm run deploy
 # or: npx serverless deploy --stage dev
 ```
 
-Expected: stack `hello-simulith-dev` reaches `CREATE_COMPLETE`, `serverless info` prints an API URL.
+Expected: stack `hello-simulith-dev` reaches `CREATE_COMPLETE`; the deploy summary lists HTTP `endpoints` (or run `npx serverless info --stage dev --verbose`).
 
 ## Invoke (HTTP)
 
-After deploy, open the `endpoints` URL from `serverless info`, or:
+After deploy, use the HTTP URL from the deploy output or `serverless info --verbose`, or:
 
 ```bash
 curl "$API_URL/hello"

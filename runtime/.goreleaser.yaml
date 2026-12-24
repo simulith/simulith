@@ -37,6 +37,7 @@ archives:
       - LICENSE
       - NOTICE
       - THIRD_PARTY_LICENSES.md
+      - TRADEMARKS.md
 
 checksum:
   name_template: checksums.txt

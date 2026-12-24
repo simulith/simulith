@@ -4,6 +4,24 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.407.1] - 2026-12-24
+
+### Fixed
+
+- **S3 aws-chunked uploads:** Decode `Content-Encoding: aws-chunked` and `STREAMING-*` `x-amz-content-sha256` bodies on PutObject and UploadPart; stored bytes and ETags match decoded content-length. Malformed framing is rejected instead of stored as object data.
+- **S3 Range requests:** `GetObject` and `HeadObject` honor `Range` for partial content (fixes corrupted `aws s3 cp` downloads for objects larger than the CLI multipart threshold).
+- **S3 CopyObject:** `x-amz-copy-source` keys may contain `?`; only an unencoded `?versionId=` query suffix is stripped (other `?` characters stay in the key).
+- **S3 GetObjectTagging:** Untagged objects return HTTP 200 with an empty `TagSet` (matches AWS), instead of `NoSuchTagSet` / server errors that break large bucket copies.
+- **S3 disk paths (Windows):** Object files use percent-encoded path segments for characters invalid in filenames, with encoded-then-literal read/delete fallbacks and ETag checks so distinct keys do not alias the same file; Linux and Docker images keep literal `<datadir>/<bucket>/<key>` paths like v0.406.2. Keys containing `%` from v0.406.2/v0.407.0 layouts are readable again after upgrade.
+- **S3 DeleteBucket:** Rejects delete when the bucket directory still contains any files, even if metadata counts are zero.
+- **S3 bucket names:** Reject empty names, `..`, `_blobs`, and path separators at the state layer to avoid unsafe on-disk paths.
+- **Distribution:** Runtime and Console container images include `THIRD_PARTY_LICENSES.md` and `TRADEMARKS.md` alongside `NOTICE`.
+- **Serverless example:** README documents only what `serverless deploy` and `serverless info --verbose` actually print.
+
+### Changed
+
+- **Data note:** Objects uploaded with affected AWS CLI / SDK v3 streaming clients on Simulith ≤ v0.407.0 may already be stored with aws-chunked framing in the payload; they must be **re-uploaded** after upgrading.
+
 ## [0.407.0] - 2026-12-23
 
 First public source release in [simulith/simulith](https://github.com/simulith/simulith) under the [Apache License 2.0](LICENSE). Binaries and images continue from the `v0.406.2` line published via [simulith/setup-action](https://github.com/simulith/setup-action/releases); earlier release notes remain on that repository.

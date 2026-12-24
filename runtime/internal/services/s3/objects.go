@@ -2,7 +2,6 @@ package s3
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,8 +16,12 @@ func (h *Handler) putObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
+	body, err := readDecodedObjectBody(r)
 	if err != nil {
+		if errors.Is(err, ErrMalformedAWSChunked) {
+			writeError(w, http.StatusBadRequest, "InvalidRequest", "malformed aws-chunked request body")
+			return
+		}
 		h.Logger.Error("s3 PutObject read body failed", "bucket", bucket, "key", key, "error", err)
 		writeError(w, http.StatusInternalServerError, "InternalError", "failed to read object body")
 		return
@@ -53,8 +56,32 @@ func (h *Handler) getObject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "InvalidRequest", "Invalid object path.")
 		return
 	}
+	if objectSubResource(r.URL.RawQuery) != "" {
+		writeError(w, http.StatusNotImplemented, "NotImplemented", "S3 operation not implemented")
+		return
+	}
 
-	obj, body, err := h.Store.GetObject(r.Context(), bucket, key)
+	obj, err := h.Store.HeadObject(r.Context(), bucket, key)
+	if err != nil {
+		writeObjectError(w, h, bucket, key, err)
+		return
+	}
+	if rng := strings.TrimSpace(r.Header.Get("Range")); rng != "" {
+		start, end, rangeErr := parseObjectRange(rng, obj.Size)
+		if rangeErr != nil {
+			writeError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange", "The requested range is not satisfiable.")
+			return
+		}
+		body, readErr := h.Store.ReadS3ObjectRange(r.Context(), bucket, obj, start, end)
+		if readErr != nil {
+			writeObjectError(w, h, bucket, key, readErr)
+			return
+		}
+		writeObjectRangeResponse(w, obj, body, start, end)
+		return
+	}
+
+	_, body, err := h.Store.GetObject(r.Context(), bucket, key)
 	if err != nil {
 		writeObjectError(w, h, bucket, key, err)
 		return
@@ -73,6 +100,16 @@ func (h *Handler) headObject(w http.ResponseWriter, r *http.Request) {
 	obj, err := h.Store.HeadObject(r.Context(), bucket, key)
 	if err != nil {
 		writeObjectError(w, h, bucket, key, err)
+		return
+	}
+	if rng := strings.TrimSpace(r.Header.Get("Range")); rng != "" {
+		start, end, rangeErr := parseObjectRange(rng, obj.Size)
+		if rangeErr != nil {
+			writeError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange", "The requested range is not satisfiable.")
+			return
+		}
+		writeObjectRangeHeaders(w, obj, start, end)
+		w.WriteHeader(http.StatusPartialContent)
 		return
 	}
 
@@ -127,6 +164,23 @@ func writeObjectResponse(w http.ResponseWriter, obj state.S3Object, body []byte)
 	writeObjectHeaders(w, obj)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
+}
+
+func writeObjectRangeResponse(w http.ResponseWriter, obj state.S3Object, body []byte, start, end int64) {
+	writeObjectRangeHeaders(w, obj, start, end)
+	w.WriteHeader(http.StatusPartialContent)
+	_, _ = w.Write(body)
+}
+
+func writeObjectRangeHeaders(w http.ResponseWriter, obj state.S3Object, start, end int64) {
+	w.Header().Set("Content-Type", obj.ContentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+	w.Header().Set("Content-Range", contentRangeValue(start, end, obj.Size))
+	w.Header().Set("ETag", formatETag(obj.ETag))
+	w.Header().Set("Last-Modified", obj.UpdatedAt.UTC().Format(http.TimeFormat))
+	if obj.VersionID != "" {
+		w.Header().Set("x-amz-version-id", obj.VersionID)
+	}
 }
 
 func writeObjectHeaders(w http.ResponseWriter, obj state.S3Object) {
