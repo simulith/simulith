@@ -35,6 +35,8 @@ COPY ${TARGETOS}/${TARGETARCH}/simulith /usr/local/bin/simulith
 # upload-artifact/download-artifact drops the execute bit from docker-ctx binaries.
 RUN chmod 755 /usr/local/bin/simulith
 
+COPY LICENSE NOTICE /licenses/simulith/
+
 ENV SIMULITH_HOST=0.0.0.0
 ENV SIMULITH_PORT=4566
 EXPOSE 4566
