@@ -4,7 +4,6 @@ package state
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -57,7 +56,7 @@ func (s *SQLiteStore) s3TryMigrateOneLinuxLiteralObject(dataDir, bucket, key str
 		return
 	}
 	bucketDir := filepath.Join(dataDir, bucket)
-	if err := s3MkdirAllForObjectFile(filepath.Dir(leg)); err != nil {
+	if err := s3MkdirAllForObjectParent(filepath.Dir(leg)); err != nil {
 		slog.Warn("s3: skip linux literal path migration", "bucket", bucket, "key", key, "error", err)
 		return
 	}
@@ -66,28 +65,4 @@ func (s *SQLiteStore) s3TryMigrateOneLinuxLiteralObject(dataDir, bucket, key str
 		return
 	}
 	s3PruneEmptyDirs(filepath.Dir(enc), bucketDir)
-}
-
-// s3MkdirAllForObjectFile creates parent directories unless a path component is a regular file.
-func s3MkdirAllForObjectFile(dir string) error {
-	dir = filepath.Clean(dir)
-	if dir == "." || dir == "" || dir == string(filepath.Separator) {
-		return nil
-	}
-	parent := filepath.Dir(dir)
-	if parent == dir {
-		return nil
-	}
-	if err := s3MkdirAllForObjectFile(parent); err != nil {
-		return err
-	}
-	if st, err := os.Stat(dir); err == nil {
-		if st.IsDir() {
-			return nil
-		}
-		return errors.New("path component is not a directory")
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	return os.Mkdir(dir, 0o755)
 }

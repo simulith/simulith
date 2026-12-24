@@ -393,6 +393,30 @@ func s3KeyRelNotCreatableOnHost(rel string) bool {
 	return false
 }
 
+// s3MkdirAllForObjectParent creates parent directories unless a path component is a regular file.
+func s3MkdirAllForObjectParent(dir string) error {
+	dir = filepath.Clean(dir)
+	if dir == "." || dir == "" || dir == string(filepath.Separator) {
+		return nil
+	}
+	parent := filepath.Dir(dir)
+	if parent == dir {
+		return nil
+	}
+	if err := s3MkdirAllForObjectParent(parent); err != nil {
+		return err
+	}
+	if st, err := os.Stat(dir); err == nil {
+		if st.IsDir() {
+			return nil
+		}
+		return fmt.Errorf("path component is not a directory")
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Mkdir(dir, 0o755)
+}
+
 func s3PruneEmptyDirs(dir, stopAt string) {
 	for {
 		if dir == stopAt || !strings.HasPrefix(dir, stopAt) {

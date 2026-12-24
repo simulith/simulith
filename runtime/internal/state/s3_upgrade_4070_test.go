@@ -32,7 +32,7 @@ func seedV04070EncodedObject(t *testing.T, store *SQLiteStore, bucket, key strin
 	if err != nil {
 		t.Fatalf("encoded path: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(encPath), 0o755); err != nil {
+	if err := s3MkdirAllForObjectParent(filepath.Dir(encPath)); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	if err := os.WriteFile(encPath, body, 0o644); err != nil {

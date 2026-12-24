@@ -230,12 +230,10 @@ func s3OtherKeyClaimsDiskPath(dataDir, bucket, otherKey, absPath string) bool {
 		return true
 	}
 	encPath, err := s3ObjectPathEncoded(dataDir, bucket, otherKey)
-	if err == nil && encPath == absPath {
-		return true
-	}
-	legPath, err := s3ObjectPathLegacy(dataDir, bucket, otherKey)
-	if err == nil && legPath == absPath && legPath == writePath {
-		return true
+	if err == nil && encPath == absPath && encPath != writePath {
+		if _, statErr := os.Stat(writePath); statErr != nil {
+			return true
+		}
 	}
 	return false
 }
