@@ -103,7 +103,6 @@ func TestS3Store_round7_staleLiteral_putPercentDir_doesNotCorruptColon(t *testin
 	ctx := context.Background()
 	store := openS3TestStore(t)
 	current := []byte("v2-CURRENT-d1")
-	seedLegacyS3Object(t, store, "stale-three", "d:1/f", []byte("child-object"))
 	seedStaleLiteralPlus4070Encoded(t, store, "stale-three", "d:1", []byte("stale-d1"), current)
 	if _, err := store.PutObject(ctx, "stale-three", "d%3A1", []byte("another-object"), "text/plain"); !errors.Is(err, ErrS3DiskPathCollision) {
 		t.Fatalf("PutObject d%%3A1 = %v, want Conflict", err)
