@@ -14,7 +14,20 @@ When sharing verify output or AWS CLI transcripts in issues or pull requests, re
 
 ### Writing verify scenarios (DynamoDB)
 
-DynamoDB **reserved words** (`Name`, `Status`, `Data`, `Size`, …) cannot appear bare in `KeyConditionExpression`, `FilterExpression`, `ProjectionExpression`, or `UpdateExpression`. Use `ExpressionAttributeNames` placeholders (for example `#n` → `Name`) as in `runtime/internal/verify/dynamodb/scenarios.go`. Otherwise AWS and Simulith return `ValidationException` and the scenario fails.
+DynamoDB **reserved words** (`Name`, `Status`, `Data`, `Size`, …) cannot appear bare in `KeyConditionExpression`, `FilterExpression`, `ProjectionExpression`, or `UpdateExpression` on **AWS**. Use `ExpressionAttributeNames` placeholders (for example `#n` → `Name`) in verify scenarios so AWS accepts the request. Simulith may accept some bare reserved words where AWS rejects them — see **Known DynamoDB differences** below.
+
+### Known DynamoDB differences (documented; emulator unchanged)
+
+These are intentional gaps between Simulith and AWS for the current release. Verify scenarios are written to compare behavior where parity is expected; the items below are **not** enforced to match AWS in the emulator:
+
+| Topic | AWS | Simulith |
+| --- | --- | --- |
+| Bare reserved words in expressions | `ValidationException` | Often accepted without `ExpressionAttributeNames` |
+| Per-item size limit (~400 KB) | Enforced | Not enforced |
+| Scan/Query 1 MB page boundaries | Service-defined paging | May split pages differently |
+| `ListTagsOfResource` after tag write | Eventually consistent (may need retry) | Immediately consistent |
+
+Scenario fixes (`table-tags`, `batch-get-item`, `projection-expression`, `query-scan-1mb-pagination`) account for these where needed; they do not require emulator changes.
 
 ### Recorded AWS fixtures (SQS pilot)
 
@@ -131,7 +144,7 @@ Empty `--filter` runs **default six only**. Prefix matching applies to both defa
 | `AWS_REGION` | — | Same as `--region` |
 | `--skip-aws` | `false` | Simulith-only smoke |
 | `--filter` | — | Run scenarios matching name prefix (e.g. `put-get`) |
-| `--timeout` | `20m` | Maximum duration for the full verify run |
+| `--timeout` | `20m` (`simulith verify cost` defaults to `5m`) | Maximum duration for the full verify run |
 | `--output` | — | Write JSON compatibility report to path |
 | `--save-last` | `false` | Also write JSON to `.simulith/verify-last.json` |
 

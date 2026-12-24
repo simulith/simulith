@@ -78,6 +78,7 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 	runID := time.Now().UnixNano()
 	env := &env{
 		ctx:            ctx,
+		cleanupCtx:     context.WithoutCancel(ctx),
 		aws:            awsClient,
 		sim:            simClient,
 		simStreams:     simStreams,
@@ -116,6 +117,16 @@ func Run(ctx context.Context, opts Options) (*Report, error) {
 	fmt.Fprintf(opts.Output, "\n%d passed, %d failed\n", report.Passed, report.Failed)
 	env.cleanupRemainingSim()
 	env.cleanupRemainingAWS()
+	if env.strictCleanup {
+		for _, t := range env.simTables {
+			env.cleanupFailed = append(env.cleanupFailed, "simulith:table:"+t)
+		}
+		if !env.skipAWS {
+			for _, t := range env.awsTables {
+				env.cleanupFailed = append(env.cleanupFailed, "aws:table:"+t)
+			}
+		}
+	}
 	report.CleanupFailed = append(report.CleanupFailed, env.cleanupFailed...)
 	if len(report.CleanupFailed) > 0 {
 		fmt.Fprintf(opts.Output, "%d table(s) could not be deleted: %s\n",
@@ -193,7 +204,15 @@ type env struct {
 	output         io.Writer
 	awsTables      []string
 	simTables      []string
+	cleanupCtx     context.Context
 	cleanupFailed  []string
+}
+
+func (env *env) cleanupParentCtx() context.Context {
+	if env.cleanupCtx != nil {
+		return env.cleanupCtx
+	}
+	return context.WithoutCancel(env.ctx)
 }
 
 func (env *env) registerSimTable(name string) {
@@ -221,11 +240,9 @@ func (env *env) cleanupSim(table string) {
 	if env.skipSimCleanup || env.sim == nil {
 		return
 	}
-	if err := deleteTableSim(env.ctx, env.sim, table); err != nil {
+	if err := deleteTableSim(env.cleanupParentCtx(), env.sim, table); err != nil {
 		fmt.Fprintf(env.output, "  warn: could not delete Simulith table %q: %v\n", table, err)
-		if env.strictCleanup {
-			env.cleanupFailed = append(env.cleanupFailed, table)
-		}
+		env.appendCleanupFailed("simulith:table:" + table)
 		return
 	}
 	env.untrackSimTable(table)

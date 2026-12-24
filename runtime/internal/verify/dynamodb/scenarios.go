@@ -54,24 +54,30 @@ var extendedScenarios = []scenario{
 	{name: "streams", run: scenarioStreams},
 }
 
-const verifyTableRegion = "us-east-1"
-
 func scenarioCreateDescribeTable(env *env) error {
 	table := env.tableName("create-describe")
 	defer env.cleanupSim(table)
 	defer env.cleanupAWS(table)
 
 	if err := runSimWithRetry("create table", func() error {
-		return createHashTable(env.ctx, env.sim, table, "Artist")
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createHashTable(ctx, env.sim, table, "Artist")
+		})
 	}); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
+	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
+		return err
+	}
 	if !env.skipAWS {
-		if err := createHashTableAWS(env.ctx, env.aws, table, "Artist"); err != nil {
+		if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+			return createHashTable(ctx, env.aws, table, "Artist")
+		}); err != nil {
 			return fmt.Errorf("aws create table: %w", err)
 		}
-		env.registerAWSTable(table)
+		if err := waitTableActive(env.ctx, env.aws, table); err != nil {
+			return fmt.Errorf("aws wait table: %w", err)
+		}
 	}
 
 	simOut, err := env.sim.DescribeTable(env.ctx, &dynamodb.DescribeTableInput{TableName: aws.String(table)})
@@ -268,11 +274,9 @@ func (env *env) cleanupAWS(table string) {
 	if env.skipAWS || env.skipAWSCleanup || env.aws == nil {
 		return
 	}
-	if err := deleteTableAWS(env.ctx, env.aws, table); err != nil {
+	if err := deleteTableAWS(env.cleanupParentCtx(), env.aws, table); err != nil {
 		fmt.Fprintf(env.output, "  warn: could not delete AWS table %q: %v\n", table, err)
-		if env.strictCleanup {
-			env.cleanupFailed = append(env.cleanupFailed, table)
-		}
+		env.appendCleanupFailed("aws:table:" + table)
 		return
 	}
 	env.untrackAWSTable(table)
@@ -280,21 +284,26 @@ func (env *env) cleanupAWS(table string) {
 
 func setupHashTable(env *env, table, hash string) error {
 	if err := runSimWithRetry("create table", func() error {
-		return createHashTable(env.ctx, env.sim, table, hash)
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createHashTable(ctx, env.sim, table, hash)
+		})
 	}); err != nil {
 		return err
 	}
 	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
 	if env.skipAWS {
 		return nil
 	}
-	if err := createHashTableAWS(env.ctx, env.aws, table, hash); err != nil {
+	if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+		return createHashTable(ctx, env.aws, table, hash)
+	}); err != nil {
 		return fmt.Errorf("aws create table: %w", err)
 	}
-	env.registerAWSTable(table)
+	if err := waitTableActive(env.ctx, env.aws, table); err != nil {
+		return fmt.Errorf("aws wait table: %w", err)
+	}
 	return nil
 }
 
@@ -315,18 +324,26 @@ func waitTableReady(ctx context.Context, client *dynamodb.Client, table string) 
 
 func createCompositeTable(env *env, table, hash, rangeKey string) error {
 	if err := runSimWithRetry("create table", func() error {
-		return createHashRangeTable(env.ctx, env.sim, table, hash, rangeKey)
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createHashRangeTable(ctx, env.sim, table, hash, rangeKey)
+		})
 	}); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
+	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
+		return err
+	}
 	if env.skipAWS {
 		return nil
 	}
-	if err := createHashRangeTableAWS(env.ctx, env.aws, table, hash, rangeKey); err != nil {
+	if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+		return createHashRangeTable(ctx, env.aws, table, hash, rangeKey)
+	}); err != nil {
 		return fmt.Errorf("aws create table: %w", err)
 	}
-	env.registerAWSTable(table)
+	if err := waitTableActive(env.ctx, env.aws, table); err != nil {
+		return fmt.Errorf("aws wait table: %w", err)
+	}
 	return nil
 }
 
@@ -499,7 +516,7 @@ func scenarioDeleteTable(env *env) error {
 		return nil
 	}
 
-	if err := deleteTableAWS(env.ctx, env.aws, table); err != nil {
+	if err := deleteTableAWS(env.cleanupParentCtx(), env.aws, table); err != nil {
 		return fmt.Errorf("aws delete table: %w", err)
 	}
 	env.untrackAWSTable(table)
@@ -621,18 +638,26 @@ func isConditionalCheckFailed(err error) bool {
 
 func setupGSITable(env *env, table, pkAttr string) error {
 	if err := runSimWithRetry("create gsi table", func() error {
-		return createGSITable(env.ctx, env.sim, table, pkAttr)
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createGSITable(ctx, env.sim, table, pkAttr)
+		})
 	}); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
+	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
+		return err
+	}
 	if env.skipAWS {
 		return nil
 	}
-	if err := createGSITableAWS(env.ctx, env.aws, table, pkAttr); err != nil {
+	if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+		return createGSITable(ctx, env.aws, table, pkAttr)
+	}); err != nil {
 		return fmt.Errorf("aws create gsi table: %w", err)
 	}
-	env.registerAWSTable(table)
+	if err := waitTableActive(env.ctx, env.aws, table); err != nil {
+		return fmt.Errorf("aws wait gsi table: %w", err)
+	}
 	return nil
 }
 
@@ -719,33 +744,57 @@ func scenarioTableTags(env *env) error {
 		return err
 	}
 
-	arn := tableARN(table)
-	tagInput := &dynamodb.TagResourceInput{
-		ResourceArn: aws.String(arn),
-		Tags: []types.Tag{
-			{Key: aws.String("Environment"), Value: aws.String("verify")},
-		},
+	descInput := &dynamodb.DescribeTableInput{TableName: aws.String(table)}
+	simDesc, err := env.sim.DescribeTable(env.ctx, descInput)
+	if err != nil {
+		return fmt.Errorf("simulith describe table: %w", err)
 	}
-	if _, err := env.sim.TagResource(env.ctx, tagInput); err != nil {
+	simARN := aws.ToString(simDesc.Table.TableArn)
+	if simARN == "" {
+		return fmt.Errorf("simulith describe table: missing TableArn")
+	}
+	simTagInput := &dynamodb.TagResourceInput{
+		ResourceArn: aws.String(simARN),
+		Tags:        []types.Tag{{Key: aws.String("Environment"), Value: aws.String("verify")}},
+	}
+	if _, err := env.sim.TagResource(env.ctx, simTagInput); err != nil {
 		return fmt.Errorf("simulith tag resource: %w", err)
 	}
-	if !env.skipAWS {
-		if _, err := env.aws.TagResource(env.ctx, tagInput); err != nil {
-			return fmt.Errorf("aws tag resource: %w", err)
-		}
-	}
-
-	listInput := &dynamodb.ListTagsOfResourceInput{ResourceArn: aws.String(arn)}
-	simTags, err := env.sim.ListTagsOfResource(env.ctx, listInput)
+	simListInput := &dynamodb.ListTagsOfResourceInput{ResourceArn: aws.String(simARN)}
+	simTags, err := env.sim.ListTagsOfResource(env.ctx, simListInput)
 	if err != nil {
 		return fmt.Errorf("simulith list tags: %w", err)
 	}
-	if env.skipAWS {
-		if !tagsContain(simTags.Tags, "Environment", "verify") {
-			return fmt.Errorf("simulith list tags: expected Environment=verify")
+	if !tagsContain(simTags.Tags, "Environment", "verify") {
+		return fmt.Errorf("simulith list tags: expected Environment=verify")
+	}
+
+	var awsARN string
+	if !env.skipAWS {
+		awsDesc, err := env.aws.DescribeTable(env.ctx, descInput)
+		if err != nil {
+			return fmt.Errorf("aws describe table: %w", err)
 		}
-	} else {
-		awsTags, err := env.aws.ListTagsOfResource(env.ctx, listInput)
+		awsARN = aws.ToString(awsDesc.Table.TableArn)
+		if awsARN == "" {
+			return fmt.Errorf("aws describe table: missing TableArn")
+		}
+		awsTagInput := &dynamodb.TagResourceInput{
+			ResourceArn: aws.String(awsARN),
+			Tags:        []types.Tag{{Key: aws.String("Environment"), Value: aws.String("verify")}},
+		}
+		if _, err := env.aws.TagResource(env.ctx, awsTagInput); err != nil {
+			return fmt.Errorf("aws tag resource: %w", err)
+		}
+		awsListInput := &dynamodb.ListTagsOfResourceInput{ResourceArn: aws.String(awsARN)}
+		if err := pollListTags(env.ctx, env.aws, awsListInput, "Environment", "verify"); err != nil {
+			return fmt.Errorf("aws list tags: %w", err)
+		}
+		simTags, err = env.sim.ListTagsOfResource(env.ctx, simListInput)
+		if err != nil {
+			return fmt.Errorf("simulith list tags before compare: %w", err)
+		}
+		awsTags, err := env.aws.ListTagsOfResource(env.ctx, awsListInput)
 		if err != nil {
 			return fmt.Errorf("aws list tags: %w", err)
 		}
@@ -754,30 +803,36 @@ func scenarioTableTags(env *env) error {
 		}
 	}
 
-	untagInput := &dynamodb.UntagResourceInput{
-		ResourceArn: aws.String(arn),
+	simUntag := &dynamodb.UntagResourceInput{
+		ResourceArn: aws.String(simARN),
 		TagKeys:     []string{"Environment"},
 	}
-	if _, err := env.sim.UntagResource(env.ctx, untagInput); err != nil {
+	if _, err := env.sim.UntagResource(env.ctx, simUntag); err != nil {
 		return fmt.Errorf("simulith untag resource: %w", err)
 	}
-	if !env.skipAWS {
-		if _, err := env.aws.UntagResource(env.ctx, untagInput); err != nil {
-			return fmt.Errorf("aws untag resource: %w", err)
-		}
+	if env.skipAWS {
+		return nil
+	}
+	awsUntag := &dynamodb.UntagResourceInput{
+		ResourceArn: aws.String(awsARN),
+		TagKeys:     []string{"Environment"},
+	}
+	if _, err := env.aws.UntagResource(env.ctx, awsUntag); err != nil {
+		return fmt.Errorf("aws untag resource: %w", err)
 	}
 
-	simAfter, err := env.sim.ListTagsOfResource(env.ctx, listInput)
+	simAfter, err := env.sim.ListTagsOfResource(env.ctx, simListInput)
 	if err != nil {
 		return fmt.Errorf("simulith list tags after untag: %w", err)
 	}
 	if len(simAfter.Tags) != 0 {
 		return fmt.Errorf("simulith list tags after untag: expected empty")
 	}
-	if env.skipAWS {
-		return nil
+	awsListAfter := &dynamodb.ListTagsOfResourceInput{ResourceArn: aws.String(awsARN)}
+	if err := pollListTagsEmpty(env.ctx, env.aws, awsListAfter); err != nil {
+		return fmt.Errorf("aws list tags after untag: %w", err)
 	}
-	awsAfter, err := env.aws.ListTagsOfResource(env.ctx, listInput)
+	awsAfter, err := env.aws.ListTagsOfResource(env.ctx, awsListAfter)
 	if err != nil {
 		return fmt.Errorf("aws list tags after untag: %w", err)
 	}
@@ -924,6 +979,8 @@ func scenarioBatchGetItem(env *env) error {
 	if err != nil {
 		return fmt.Errorf("aws batch get item: %w", err)
 	}
+	sortBatchGetItems(simOut, table)
+	sortBatchGetItems(awsOut, table)
 	return compareOutputs(awsOut, simOut)
 }
 
@@ -1041,7 +1098,10 @@ func scenarioProjectionExpression(env *env) error {
 	queryInput := &dynamodb.QueryInput{
 		TableName:              aws.String(table),
 		KeyConditionExpression: aws.String("Id = :id"),
-		ProjectionExpression:   aws.String("Name"),
+		ProjectionExpression:   aws.String("#n"),
+		ExpressionAttributeNames: map[string]string{
+			"#n": "Name",
+		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":id": &types.AttributeValueMemberS{Value: "1"},
 		},
@@ -1109,10 +1169,10 @@ func scenarioUpdateExpressionIfNotExists(env *env) error {
 			"#prev": "PrevVal",
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":def":  &types.AttributeValueMemberS{Value: "unnamed"},
-			":inc":  &types.AttributeValueMemberN{Value: "3"},
-			":one":  &types.AttributeValueMemberN{Value: "1"},
-			":z":    &types.AttributeValueMemberS{Value: "missing"},
+			":def": &types.AttributeValueMemberS{Value: "unnamed"},
+			":inc": &types.AttributeValueMemberN{Value: "3"},
+			":one": &types.AttributeValueMemberN{Value: "1"},
+			":z":   &types.AttributeValueMemberS{Value: "missing"},
 		},
 		ReturnValues: types.ReturnValueAllNew,
 	}
@@ -1200,8 +1260,8 @@ func scenarioQueryScan1MBPagination(env *env) error {
 		return err
 	}
 
-	blob := strings.Repeat("x", 550<<10)
-	for _, id := range []string{"1", "2"} {
+	blob := strings.Repeat("x", 380<<10)
+	for _, id := range []string{"1", "2", "3"} {
 		item := map[string]types.AttributeValue{
 			"Id":   &types.AttributeValueMemberS{Value: id},
 			"Data": &types.AttributeValueMemberS{Value: blob},
@@ -1211,56 +1271,57 @@ func scenarioQueryScan1MBPagination(env *env) error {
 		}
 	}
 
-	scanPage := func(client *dynamodb.Client) (*dynamodb.ScanOutput, error) {
-		return client.Scan(env.ctx, &dynamodb.ScanInput{
+	collectScanPages := func(client *dynamodb.Client, label string) ([]map[string]types.AttributeValue, error) {
+		page1, err := client.Scan(env.ctx, &dynamodb.ScanInput{
 			TableName: aws.String(table),
 			Limit:     aws.Int32(100),
 		})
+		if err != nil {
+			return nil, fmt.Errorf("%s scan page 1: %w", label, err)
+		}
+		if page1.LastEvaluatedKey == nil {
+			return nil, fmt.Errorf("%s scan page 1: expected LastEvaluatedKey (pagination)", label)
+		}
+		var all []map[string]types.AttributeValue
+		all = append(all, page1.Items...)
+		var lek map[string]types.AttributeValue = page1.LastEvaluatedKey
+		for page := 2; ; page++ {
+			out, err := client.Scan(env.ctx, &dynamodb.ScanInput{
+				TableName:         aws.String(table),
+				Limit:             aws.Int32(100),
+				ExclusiveStartKey: lek,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("%s scan page %d: %w", label, page, err)
+			}
+			all = append(all, out.Items...)
+			if out.LastEvaluatedKey == nil {
+				break
+			}
+			lek = out.LastEvaluatedKey
+		}
+		if len(all) != 3 {
+			return nil, fmt.Errorf("%s scan: expected 3 items across pages, got %d", label, len(all))
+		}
+		return all, nil
 	}
 
-	simPage1, err := scanPage(env.sim)
+	simItems, err := collectScanPages(env.sim, "simulith")
 	if err != nil {
-		return fmt.Errorf("simulith scan page1: %w", err)
-	}
-	if len(simPage1.Items) != 1 || simPage1.LastEvaluatedKey == nil {
-		return fmt.Errorf("simulith scan page1: expected 1 item and LastEvaluatedKey, got %d items lek=%v",
-			len(simPage1.Items), simPage1.LastEvaluatedKey != nil)
-	}
-
-	simPage2, err := env.sim.Scan(env.ctx, &dynamodb.ScanInput{
-		TableName:         aws.String(table),
-		Limit:             aws.Int32(100),
-		ExclusiveStartKey: simPage1.LastEvaluatedKey,
-	})
-	if err != nil {
-		return fmt.Errorf("simulith scan page2: %w", err)
-	}
-	if len(simPage2.Items) != 1 || simPage2.LastEvaluatedKey != nil {
-		return fmt.Errorf("simulith scan page2: expected 1 item and no LastEvaluatedKey, got %d items",
-			len(simPage2.Items))
+		return err
 	}
 
 	if env.skipAWS {
 		return nil
 	}
 
-	awsPage1, err := scanPage(env.aws)
+	awsItems, err := collectScanPages(env.aws, "aws")
 	if err != nil {
-		return fmt.Errorf("aws scan page1: %w", err)
-	}
-	if err := compareOutputs(awsPage1, simPage1); err != nil {
 		return err
 	}
-
-	awsPage2, err := env.aws.Scan(env.ctx, &dynamodb.ScanInput{
-		TableName:         aws.String(table),
-		Limit:             aws.Int32(100),
-		ExclusiveStartKey: awsPage1.LastEvaluatedKey,
-	})
-	if err != nil {
-		return fmt.Errorf("aws scan page2: %w", err)
-	}
-	return compareOutputs(awsPage2, simPage2)
+	sortScanItems(simItems)
+	sortScanItems(awsItems)
+	return compareOutputs(awsItems, simItems)
 }
 
 func scenarioParallelScan(env *env) error {
@@ -1329,8 +1390,62 @@ func scenarioParallelScan(env *env) error {
 	return compareOutputs(awsFull, simFull)
 }
 
-func tableARN(table string) string {
-	return fmt.Sprintf("arn:aws:dynamodb:%s:000000000000:table/%s", verifyTableRegion, table)
+func pollListTags(ctx context.Context, client *dynamodb.Client, input *dynamodb.ListTagsOfResourceInput, key, value string) error {
+	const maxAttempts = 30
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		out, err := client.ListTagsOfResource(ctx, input)
+		if err != nil {
+			return err
+		}
+		if tagsContain(out.Tags, key, value) {
+			return nil
+		}
+		if attempt < maxAttempts {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	return fmt.Errorf("tag %s=%s not visible after %d attempts", key, value, maxAttempts)
+}
+
+func pollListTagsEmpty(ctx context.Context, client *dynamodb.Client, input *dynamodb.ListTagsOfResourceInput) error {
+	const maxAttempts = 30
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		out, err := client.ListTagsOfResource(ctx, input)
+		if err != nil {
+			return err
+		}
+		if len(out.Tags) == 0 {
+			return nil
+		}
+		if attempt < maxAttempts {
+			time.Sleep(2 * time.Second)
+		}
+	}
+	return fmt.Errorf("tags still present after %d attempts", maxAttempts)
+}
+
+func sortBatchGetItems(out *dynamodb.BatchGetItemOutput, table string) {
+	items := out.Responses[table]
+	sort.Slice(items, func(i, j int) bool {
+		return itemSortKey(items[i]) < itemSortKey(items[j])
+	})
+	out.Responses[table] = items
+}
+
+func sortScanItems(items []map[string]types.AttributeValue) {
+	sort.Slice(items, func(i, j int) bool {
+		return itemSortKey(items[i]) < itemSortKey(items[j])
+	})
+}
+
+func itemSortKey(item map[string]types.AttributeValue) string {
+	if item == nil {
+		return ""
+	}
+	if v, ok := item["Id"].(*types.AttributeValueMemberS); ok {
+		return v.Value
+	}
+	return ""
 }
 
 func tagsContain(tags []types.Tag, key, value string) bool {
