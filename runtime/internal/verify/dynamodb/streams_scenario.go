@@ -18,22 +18,24 @@ func scenarioStreams(env *env) error {
 	defer env.cleanupAWS(table)
 
 	if err := runSimWithRetry("create table", func() error {
-		return createHashTableWithStream(env.ctx, env.sim, table, "Id")
+		return env.createTableCall(env.sim, table, func(ctx context.Context) error {
+			return createHashTableWithStream(ctx, env.sim, table, "Id")
+		})
 	}); err != nil {
 		return err
 	}
 	if err := waitTableReady(env.ctx, env.sim, table); err != nil {
 		return err
 	}
-	env.registerSimTable(table)
 	if !env.skipAWS {
-		if err := createHashTableWithStream(env.ctx, env.aws, table, "Id"); err != nil {
+		if err := env.createTableCall(env.aws, table, func(ctx context.Context) error {
+			return createHashTableWithStream(ctx, env.aws, table, "Id")
+		}); err != nil {
 			return fmt.Errorf("aws create table: %w", err)
 		}
 		if err := waitTableActive(env.ctx, env.aws, table); err != nil {
 			return fmt.Errorf("aws wait table: %w", err)
 		}
-		env.registerAWSTable(table)
 		awsStreams, err := NewAWSStreamsClient(env.ctx, env.region)
 		if err != nil {
 			return err

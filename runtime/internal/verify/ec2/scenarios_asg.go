@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -22,40 +23,57 @@ func scenarioAutoscalingLaunchTemplateGroup(env *env) error {
 	defer net.cleanup()
 
 	ltName := env.resourceName("lt")
-	ltOut, err := env.sim.CreateLaunchTemplate(env.ctx, &awsec2.CreateLaunchTemplateInput{
+	createCtx, createCancel := env.createCallCtx()
+	ltOut, err := env.sim.CreateLaunchTemplate(createCtx, &awsec2.CreateLaunchTemplateInput{
 		LaunchTemplateName: aws.String(ltName),
 		LaunchTemplateData: &types.RequestLaunchTemplateData{
-			ImageId:      aws.String(simOnlyAMI),
-			InstanceType: types.InstanceType(verifyInstanceType),
+			ImageId:          aws.String(simOnlyAMI),
+			InstanceType:     types.InstanceType(verifyInstanceType),
 			SecurityGroupIds: []string{net.sgID},
 		},
 	})
+	createCancel()
+	env.registerSimLaunchTemplate(ltName)
 	if err != nil {
-		return fmt.Errorf("create launch template: %w", err)
+		return fmt.Errorf("simulith create launch template: %w", err)
 	}
-	defer func() { _, _ = env.sim.DeleteLaunchTemplate(env.ctx, &awsec2.DeleteLaunchTemplateInput{LaunchTemplateName: aws.String(ltName)}) }()
+	defer func() {
+		parent := env.cleanupParentCtx()
+		ctx, cancel := context.WithTimeout(parent, awsCleanupTimeout)
+		defer cancel()
+		_, _ = env.sim.DeleteLaunchTemplate(ctx, &awsec2.DeleteLaunchTemplateInput{LaunchTemplateName: aws.String(ltName)})
+		env.untrackSimLaunchTemplate(ltName)
+	}()
+
+	if err := env.failIfScenarioCancelled(); err != nil {
+		return err
+	}
 
 	groupName := env.resourceName("asg")
-	_, err = asg.CreateAutoScalingGroup(env.ctx, &autoscaling.CreateAutoScalingGroupInput{
+	asgCreateCtx, asgCancel := env.createCallCtx()
+	_, err = asg.CreateAutoScalingGroup(asgCreateCtx, &autoscaling.CreateAutoScalingGroupInput{
 		AutoScalingGroupName: aws.String(groupName),
 		LaunchTemplate: &autoscalingtypes.LaunchTemplateSpecification{
 			LaunchTemplateName: aws.String(ltName),
 			Version:            aws.String("$Latest"),
 		},
-		MinSize:         aws.Int32(1),
-		MaxSize:         aws.Int32(2),
-		DesiredCapacity: aws.Int32(1),
+		MinSize:           aws.Int32(1),
+		MaxSize:           aws.Int32(2),
+		DesiredCapacity:   aws.Int32(1),
 		VPCZoneIdentifier: aws.String(net.subnetID),
 	})
+	asgCancel()
+	env.registerSimASG(groupName)
 	if err != nil {
-		return fmt.Errorf("create asg: %w", err)
+		return fmt.Errorf("simulith create asg: %w", err)
 	}
 	defer func() {
-		_, _ = asg.DeleteAutoScalingGroup(env.ctx, &autoscaling.DeleteAutoScalingGroupInput{
-			AutoScalingGroupName: aws.String(groupName),
-			ForceDelete:          aws.Bool(true),
-		})
+		_ = env.deleteSimASG(asg, groupName)
 	}()
+
+	if err := env.failIfScenarioCancelled(); err != nil {
+		return err
+	}
 
 	desc, err := asg.DescribeAutoScalingGroups(env.ctx, &autoscaling.DescribeAutoScalingGroupsInput{
 		AutoScalingGroupNames: []string{groupName},
@@ -104,29 +122,61 @@ type networkStack struct {
 }
 
 func (env *env) launchNetworkWithSSH(client *awsec2.Client) (*networkStack, error) {
-	vpcOut, err := client.CreateVpc(env.ctx, &awsec2.CreateVpcInput{CidrBlock: aws.String(verifyCIDR)})
+	createCtx, createCancel := env.createCallCtx()
+	vpcOut, err := client.CreateVpc(createCtx, &awsec2.CreateVpcInput{
+		CidrBlock:         aws.String(verifyCIDR),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeVpc, "asg"),
+	})
+	createCancel()
+	vpcID := ""
+	if vpcOut != nil && vpcOut.Vpc != nil {
+		vpcID = aws.ToString(vpcOut.Vpc.VpcId)
+	}
+	if vpcID != "" {
+		if env.isAWSClient(client) {
+			env.registerAWSVPC(vpcID)
+		} else {
+			env.registerSimVPC(vpcID)
+		}
+	}
 	if err != nil {
+		if vpcID != "" {
+			env.teardownStack(client, "", vpcID)
+		}
 		return nil, fmt.Errorf("create vpc: %w", err)
 	}
-	vpcID := aws.ToString(vpcOut.Vpc.VpcId)
+	if err := env.failIfScenarioCancelled(); err != nil {
+		env.teardownStack(client, "", vpcID)
+		return nil, err
+	}
 
-	subOut, err := client.CreateSubnet(env.ctx, &awsec2.CreateSubnetInput{
-		VpcId:     aws.String(vpcID),
-		CidrBlock: aws.String(verifySubnetCIDR),
+	subCreateCtx, subCancel := env.createCallCtx()
+	subOut, err := client.CreateSubnet(subCreateCtx, &awsec2.CreateSubnetInput{
+		VpcId:             aws.String(vpcID),
+		CidrBlock:         aws.String(verifySubnetCIDR),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeSubnet, "asg"),
 	})
+	subCancel()
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("create subnet: %w", err)
 	}
 	subnetID := aws.ToString(subOut.Subnet.SubnetId)
+	if err := waitSubnetAvailable(env.ctx, client, subnetID); err != nil {
+		env.teardownStack(client, "", vpcID)
+		return nil, fmt.Errorf("wait subnet available: %w", err)
+	}
 
-	sgOut, err := client.CreateSecurityGroup(env.ctx, &awsec2.CreateSecurityGroupInput{
-		GroupName:   aws.String(env.resourceName("asg-sg")),
-		Description: aws.String("verify asg ssh"),
-		VpcId:       aws.String(vpcID),
+	sgCreateCtx, sgCancel := env.createCallCtx()
+	sgOut, err := client.CreateSecurityGroup(sgCreateCtx, &awsec2.CreateSecurityGroupInput{
+		GroupName:         aws.String(env.resourceName("asg-sg")),
+		Description:       aws.String("verify asg ssh"),
+		VpcId:             aws.String(vpcID),
+		TagSpecifications: env.verifyTagSpecs(types.ResourceTypeSecurityGroup, "asg-sg"),
 	})
+	sgCancel()
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("create sg: %w", err)
 	}
 	sgID := aws.ToString(sgOut.GroupId)
@@ -140,12 +190,12 @@ func (env *env) launchNetworkWithSSH(client *awsec2.Client) (*networkStack, erro
 		}},
 	})
 	if err != nil {
-		_ = deleteVPC(env.ctx, client, vpcID)
+		env.teardownStack(client, "", vpcID)
 		return nil, fmt.Errorf("authorize sg: %w", err)
 	}
 
 	return &networkStack{
 		vpcID: vpcID, subnetID: subnetID, sgID: sgID,
-		cleanup: func() { _ = deleteVPC(env.ctx, client, vpcID) },
+		cleanup: func() { env.teardownStack(client, "", vpcID) },
 	}, nil
 }

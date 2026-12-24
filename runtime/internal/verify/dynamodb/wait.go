@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	awsTableActiveTimeout  = 2 * time.Minute
-	awsTableDeleteTimeout  = 2 * time.Minute
+	awsTableActiveTimeout = 2 * time.Minute
+	awsTableDeleteTimeout = 10 * time.Minute
 )
 
 func waitTableActive(ctx context.Context, client *dynamodb.Client, table string) error {
@@ -26,7 +26,9 @@ func waitTableActive(ctx context.Context, client *dynamodb.Client, table string)
 	return nil
 }
 
-func deleteTableSim(ctx context.Context, client *dynamodb.Client, table string) error {
+func deleteTableSim(parent context.Context, client *dynamodb.Client, table string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), awsTableDeleteTimeout)
+	defer cancel()
 	_, err := client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(table)})
 	if err != nil {
 		var notFound *types.ResourceNotFoundException
@@ -38,14 +40,27 @@ func deleteTableSim(ctx context.Context, client *dynamodb.Client, table string) 
 	return nil
 }
 
-func deleteTableAWS(ctx context.Context, client *dynamodb.Client, table string) error {
-	_, err := client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(table)})
-	if err != nil {
+func deleteTableAWS(parent context.Context, client *dynamodb.Client, table string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), awsTableDeleteTimeout)
+	defer cancel()
+	for {
+		_, err := client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(table)})
+		if err == nil {
+			break
+		}
 		var notFound *types.ResourceNotFoundException
 		if errors.As(err, &notFound) {
 			return nil
 		}
-		return err
+		var inUse *types.ResourceInUseException
+		if !errors.As(err, &inUse) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("delete table %q: %w", table, err)
+		case <-time.After(3 * time.Second):
+		}
 	}
 	waiter := dynamodb.NewTableNotExistsWaiter(client)
 	if err := waiter.Wait(ctx, &dynamodb.DescribeTableInput{
@@ -57,15 +72,9 @@ func deleteTableAWS(ctx context.Context, client *dynamodb.Client, table string) 
 }
 
 func createHashTableAWS(ctx context.Context, client *dynamodb.Client, table, hashAttr string) error {
-	if err := createHashTable(ctx, client, table, hashAttr); err != nil {
-		return err
-	}
-	return waitTableActive(ctx, client, table)
+	return createHashTable(ctx, client, table, hashAttr)
 }
 
 func createHashRangeTableAWS(ctx context.Context, client *dynamodb.Client, table, hashAttr, rangeAttr string) error {
-	if err := createHashRangeTable(ctx, client, table, hashAttr, rangeAttr); err != nil {
-		return err
-	}
-	return waitTableActive(ctx, client, table)
+	return createHashRangeTable(ctx, client, table, hashAttr, rangeAttr)
 }

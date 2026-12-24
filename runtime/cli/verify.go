@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	verifyacm "github.com/simulith/simulith/runtime/internal/verify/acm"
@@ -43,6 +45,7 @@ var verifyFlags struct {
 	skipAWS        bool
 	filter         string
 	timeout        time.Duration
+	costTimeout    time.Duration
 	output         string
 	saveLast       bool
 	recordFixtures string
@@ -480,7 +483,7 @@ func initVerify() {
 	// Cost verify is always Simulith-only (see runVerifyCost). Do not register --skip-aws here:
 	// it shares verifyFlags.skipAWS with other subcommands and a default of true broke real-AWS parity.
 	verifyCostCmd.Flags().StringVar(&verifyFlags.filter, "filter", "", "Run scenarios matching this name prefix")
-	verifyCostCmd.Flags().DurationVar(&verifyFlags.timeout, "timeout", verifycost.DefaultTimeout, "Maximum time for the full verify run")
+	verifyCostCmd.Flags().DurationVar(&verifyFlags.costTimeout, "timeout", verifycost.DefaultTimeout, "Maximum time for the full verify run")
 	verifyCostCmd.Flags().StringVar(&verifyFlags.output, "output", "", "Write JSON compatibility report to this path")
 	verifyCostCmd.Flags().BoolVar(&verifyFlags.saveLast, "save-last", false, fmt.Sprintf("Also write JSON report to %s", report.DefaultLastReportPath))
 	verifyCostCmd.SilenceUsage = true
@@ -499,11 +502,11 @@ func runVerifyCost(_ *cobra.Command, _ []string) error {
 	if endpoint == "" {
 		endpoint = os.Getenv("SIMULITH_ENDPOINT")
 	}
-	timeout := verifyFlags.timeout
+	timeout := verifyFlags.costTimeout
 	if timeout <= 0 {
 		timeout = verifycost.DefaultTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycost.Run(ctx, verifycost.Options{
@@ -549,7 +552,7 @@ func runVerifyDynamoDB(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifydynamodb.Run(ctx, verifydynamodb.Options{
@@ -568,15 +571,32 @@ func runVerifyDynamoDB(_ *cobra.Command, _ []string) error {
 
 	if runReport.HasFailures() {
 		if runReport.FailedAny() && len(runReport.CleanupFailed) > 0 {
-			return fmt.Errorf("%d scenario(s) failed; %d AWS table(s) not deleted",
+			return fmt.Errorf("%d scenario(s) failed; %d table(s) not deleted",
 				runReport.Failed, len(runReport.CleanupFailed))
 		}
 		if runReport.FailedAny() {
 			return fmt.Errorf("%d scenario(s) failed", runReport.Failed)
 		}
-		return fmt.Errorf("%d AWS table(s) could not be deleted", len(runReport.CleanupFailed))
+		return fmt.Errorf("%d table(s) could not be deleted", len(runReport.CleanupFailed))
 	}
 	return nil
+}
+
+// VerifyBoundTimeout returns the timeout bound to a verify subcommand after flag parse (tests).
+func VerifyBoundTimeout(subcommand string) time.Duration {
+	if subcommand == "cost" {
+		return verifyFlags.costTimeout
+	}
+	return verifyFlags.timeout
+}
+
+// ParseVerifySubcommandFlags parses flags for verify <subcommand> (tests).
+func ParseVerifySubcommandFlags(subcommand string, args []string) error {
+	cmd, _, err := RootCommand().Find([]string{"verify", subcommand})
+	if err != nil {
+		return err
+	}
+	return cmd.ParseFlags(args)
 }
 
 func runVerifySSM(_ *cobra.Command, _ []string) error {
@@ -593,7 +613,7 @@ func runVerifySSM(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyssm.Run(ctx, verifyssm.Options{
@@ -637,7 +657,7 @@ func runVerifySQS(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifysqs.Run(ctx, verifysqs.Options{
@@ -683,7 +703,7 @@ func runVerifyS3(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifys3.Run(ctx, verifys3.Options{
@@ -727,7 +747,7 @@ func runVerifyLambda(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifylambda.Run(ctx, verifylambda.Options{
@@ -771,7 +791,7 @@ func runVerifyAPIGateway(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyapigateway.Run(ctx, verifyapigateway.Options{
@@ -815,7 +835,7 @@ func runVerifySecretsManager(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifysecretsmanager.Run(ctx, verifysecretsmanager.Options{
@@ -859,7 +879,7 @@ func runVerifyCognito(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycognito.Run(ctx, verifycognito.Options{
@@ -903,7 +923,7 @@ func runVerifySES(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyses.Run(ctx, verifyses.Options{
@@ -947,7 +967,7 @@ func runVerifySNS(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifysns.Run(ctx, verifysns.Options{
@@ -991,7 +1011,7 @@ func runVerifyEventBridge(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyeventbridge.Run(ctx, verifyeventbridge.Options{
@@ -1035,7 +1055,7 @@ func runVerifyRDS(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyrds.Run(ctx, verifyrds.Options{
@@ -1079,7 +1099,7 @@ func runVerifyVPC(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyvpc.Run(ctx, verifyvpc.Options{
@@ -1123,7 +1143,7 @@ func runVerifyEC2(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyec2.Run(ctx, verifyec2.Options{
@@ -1142,13 +1162,13 @@ func runVerifyEC2(_ *cobra.Command, _ []string) error {
 
 	if runReport.HasFailures() {
 		if runReport.FailedAny() && len(runReport.CleanupFailed) > 0 {
-			return fmt.Errorf("%d scenario(s) failed; %d AWS resource(s) not deleted",
+			return fmt.Errorf("%d scenario(s) failed; %d resource(s) not deleted",
 				runReport.Failed, len(runReport.CleanupFailed))
 		}
 		if runReport.FailedAny() {
 			return fmt.Errorf("%d scenario(s) failed", runReport.Failed)
 		}
-		return fmt.Errorf("%d AWS resource(s) could not be deleted", len(runReport.CleanupFailed))
+		return fmt.Errorf("%d resource(s) could not be deleted", len(runReport.CleanupFailed))
 	}
 	return nil
 }
@@ -1167,7 +1187,7 @@ func runVerifyIAM(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyiam.Run(ctx, verifyiam.Options{
@@ -1211,7 +1231,7 @@ func runVerifyKMS(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifykms.Run(ctx, verifykms.Options{
@@ -1255,7 +1275,7 @@ func runVerifyCloudWatch(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycloudwatch.Run(ctx, verifycloudwatch.Options{
@@ -1299,7 +1319,7 @@ func runVerifyCloudWatchMetrics(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycloudwatchmetrics.Run(ctx, verifycloudwatchmetrics.Options{
@@ -1336,7 +1356,7 @@ func runVerifyCloudWatchAlarms(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycloudwatchalarms.Run(ctx, verifycloudwatchalarms.Options{
@@ -1380,7 +1400,7 @@ func runVerifyCloudWatchDashboards(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycloudwatchdashboards.Run(ctx, verifycloudwatchdashboards.Options{
@@ -1424,7 +1444,7 @@ func runVerifyCloudFormation(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycloudformation.Run(ctx, verifycloudformation.Options{
@@ -1468,7 +1488,7 @@ func runVerifyRoute53(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyroute53.Run(ctx, verifyroute53.Options{
@@ -1512,7 +1532,7 @@ func runVerifyACM(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifyacm.Run(ctx, verifyacm.Options{
@@ -1556,7 +1576,7 @@ func runVerifyCloudFront(_ *cobra.Command, _ []string) error {
 	if timeout <= 0 {
 		timeout = defaultVerifyTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := verifyRunContext(timeout)
 	defer cancel()
 
 	runReport, err := verifycloudfront.Run(ctx, verifycloudfront.Options{
@@ -2369,6 +2389,7 @@ func ResetVerifyFlags() {
 		skipAWS        bool
 		filter         string
 		timeout        time.Duration
+		costTimeout    time.Duration
 		output         string
 		saveLast       bool
 		recordFixtures string
@@ -2396,6 +2417,16 @@ func ResetVerifyFlags() {
 	resetVerifyCmdFlags(verifyCostCmd)
 }
 
+func verifyRunContext(timeout time.Duration) (context.Context, context.CancelFunc) {
+	notifyCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := context.WithTimeout(notifyCtx, timeout)
+	go func() {
+		<-notifyCtx.Done()
+		stop()
+	}()
+	return ctx, cancel
+}
+
 func resetVerifyCmdFlags(cmd *cobra.Command) {
 	for _, flagName := range []string{"region", "endpoint", "filter", "output"} {
 		if f := cmd.Flags().Lookup(flagName); f != nil {
@@ -2412,7 +2443,11 @@ func resetVerifyCmdFlags(cmd *cobra.Command) {
 		f.Changed = false
 	}
 	if f := cmd.Flags().Lookup("timeout"); f != nil {
-		_ = f.Value.Set(defaultVerifyTimeout.String())
+		def := defaultVerifyTimeout.String()
+		if cmd.Name() == "cost" {
+			def = verifycost.DefaultTimeout.String()
+		}
+		_ = f.Value.Set(def)
 		f.Changed = false
 	}
 }
