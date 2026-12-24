@@ -52,24 +52,6 @@ func s3DiskEncodeSegments() bool {
 	return runtime.GOOS == "windows"
 }
 
-func s3ObjectDiskPathCandidates(dataDir, bucket, key string) ([]string, error) {
-	enc, err := s3ObjectPath(dataDir, bucket, key)
-	if err != nil {
-		return nil, err
-	}
-	if !s3DiskEncodeSegments() {
-		return []string{enc}, nil
-	}
-	leg, err := s3ObjectPathLegacy(dataDir, bucket, key)
-	if err != nil {
-		return nil, err
-	}
-	if enc == leg {
-		return []string{enc}, nil
-	}
-	return []string{enc, leg}, nil
-}
-
 func s3BodyMatchesETag(body []byte, etag string) bool {
 	etag = strings.Trim(strings.TrimSpace(etag), `"`)
 	sum := md5.Sum(body)

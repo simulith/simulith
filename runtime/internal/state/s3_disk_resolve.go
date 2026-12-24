@@ -1,0 +1,184 @@
+package state
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type s3DiskPathKind int
+
+const (
+	s3DiskPathEncoded s3DiskPathKind = iota
+	s3DiskPathLiteral
+)
+
+type s3DiskCandidate struct {
+	path string
+	kind s3DiskPathKind
+	info os.FileInfo
+}
+
+// s3ObjectPathEncoded is the v0.407.0 on-disk layout (percent-encoded segments on every OS).
+func s3ObjectPathEncoded(dataDir, bucket, key string) (string, error) {
+	return s3ObjectPathWithEncoding(dataDir, bucket, key, true)
+}
+
+// s3ObjectPathWrite is where new objects are stored (literal on Linux/Docker, encoded on Windows when needed).
+func s3ObjectPathWrite(dataDir, bucket, key string) (string, error) {
+	return s3ObjectPathWithEncoding(dataDir, bucket, key, s3DiskEncodeSegments())
+}
+
+func s3ObjectDiskPathCandidates(dataDir, bucket, key string) ([]string, error) {
+	enc, err := s3ObjectPathEncoded(dataDir, bucket, key)
+	if err != nil {
+		return nil, err
+	}
+	leg, err := s3ObjectPathLegacy(dataDir, bucket, key)
+	if err != nil {
+		return nil, err
+	}
+	if enc == leg {
+		return []string{enc}, nil
+	}
+	return []string{enc, leg}, nil
+}
+
+func resolveS3ObjectDiskPath(dataDir, bucket, key, etag string, size int64, updatedAt time.Time) (string, error) {
+	candidatePaths, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+	if err != nil {
+		return "", err
+	}
+	writePath, err := s3ObjectPathWrite(dataDir, bucket, key)
+	if err != nil {
+		return "", err
+	}
+
+	seen := make(map[string]struct{}, len(candidatePaths)+1)
+	var found []s3DiskCandidate
+	add := func(p string, kind s3DiskPathKind) {
+		if _, ok := seen[p]; ok {
+			return
+		}
+		seen[p] = struct{}{}
+		info, statErr := os.Stat(p)
+		if statErr != nil {
+			return
+		}
+		found = append(found, s3DiskCandidate{path: p, kind: kind, info: info})
+	}
+	encPath, _ := s3ObjectPathEncoded(dataDir, bucket, key)
+	for _, p := range candidatePaths {
+		kind := s3DiskPathLiteral
+		if p == encPath {
+			kind = s3DiskPathEncoded
+		}
+		add(p, kind)
+	}
+	if _, ok := seen[writePath]; !ok {
+		if info, statErr := os.Stat(writePath); statErr == nil {
+			found = append(found, s3DiskCandidate{path: writePath, kind: s3DiskPathLiteral, info: info})
+		}
+	}
+
+	if len(found) == 0 {
+		return "", ErrS3ObjectNotFound
+	}
+	if len(found) == 1 {
+		return found[0].path, nil
+	}
+
+	if etag != "" && !s3MultipartCompositeETag(etag) {
+		for _, c := range found {
+			body, readErr := os.ReadFile(c.path)
+			if readErr != nil {
+				continue
+			}
+			if s3BodyMatchesETag(body, etag) {
+				return c.path, nil
+			}
+		}
+	}
+
+	sizeMatched := found[:0]
+	for _, c := range found {
+		if c.info.Size() == size {
+			sizeMatched = append(sizeMatched, c)
+		}
+	}
+	if len(sizeMatched) == 1 {
+		return sizeMatched[0].path, nil
+	}
+	pool := found
+	if len(sizeMatched) > 0 {
+		pool = sizeMatched
+	}
+	return pickS3DiskCandidateByMtime(pool, updatedAt, writePath), nil
+}
+
+func pickS3DiskCandidateByMtime(cands []s3DiskCandidate, updatedAt time.Time, writePath string) string {
+	updatedAt = updatedAt.UTC()
+	best := cands[0]
+	bestDelta := s3ModTimeDelta(best.info.ModTime(), updatedAt)
+	for _, c := range cands[1:] {
+		d := s3ModTimeDelta(c.info.ModTime(), updatedAt)
+		if d < bestDelta {
+			best = c
+			bestDelta = d
+			continue
+		}
+		if d == bestDelta {
+			if c.path == writePath && best.path != writePath {
+				best = c
+			} else if c.kind == s3DiskPathLiteral && best.kind == s3DiskPathEncoded && c.path != writePath && best.path != writePath {
+				// Prefer literal when equally stale (0.406.2) over 0.407.0 encoded orphan.
+				best = c
+			}
+		}
+	}
+	return best.path
+}
+
+func s3ModTimeDelta(mod time.Time, updatedAt time.Time) time.Duration {
+	d := updatedAt.Sub(mod.UTC())
+	if d < 0 {
+		return -d
+	}
+	return d
+}
+
+// s3RemovePriorAlternateLayouts drops on-disk files for alternate layouts of the same key
+// when they still hold the previous revision (safe for 0.407.0 → new layout re-upload).
+func s3RemovePriorAlternateLayouts(dataDir, bucket, key, keepPath string, prior S3Object) {
+	cands, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+	if err != nil {
+		return
+	}
+	bucketDir := filepath.Join(dataDir, bucket)
+	seen := map[string]struct{}{keepPath: {}}
+	for _, p := range cands {
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		if p == keepPath {
+			continue
+		}
+		body, readErr := os.ReadFile(p)
+		if readErr != nil {
+			continue
+		}
+		if int64(len(body)) != prior.Size {
+			continue
+		}
+		if s3MultipartCompositeETag(prior.ETag) {
+			if prior.Size != int64(len(body)) {
+				continue
+			}
+		} else if !s3BodyMatchesETag(body, prior.ETag) {
+			continue
+		}
+		_ = removeS3ObjectPath(bucketDir, p)
+		s3PruneEmptyDirs(filepath.Dir(p), bucketDir)
+	}
+}
