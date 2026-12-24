@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"time"
@@ -149,12 +150,13 @@ func s3ModTimeDelta(mod time.Time, updatedAt time.Time) time.Duration {
 
 // s3RemovePriorAlternateLayouts drops on-disk files for alternate layouts of the same key
 // when they still hold the previous revision (safe for 0.407.0 → new layout re-upload).
-func s3RemovePriorAlternateLayouts(dataDir, bucket, key, keepPath string, prior S3Object) {
-	cands, err := s3ObjectDiskPathCandidates(dataDir, bucket, key)
+func (s *SQLiteStore) s3RemovePriorAlternateLayouts(ctx context.Context, bucket, key, keepPath string, prior S3Object) {
+	cands, err := s3ObjectDiskPathCandidates(s.S3DataDir(), bucket, key)
 	if err != nil {
 		return
 	}
-	bucketDir := filepath.Join(dataDir, bucket)
+	bucketDir := filepath.Join(s.S3DataDir(), bucket)
+	dataDir := s.S3DataDir()
 	seen := map[string]struct{}{keepPath: {}}
 	for _, p := range cands {
 		if _, ok := seen[p]; ok {
@@ -178,7 +180,40 @@ func s3RemovePriorAlternateLayouts(dataDir, bucket, key, keepPath string, prior 
 		} else if !s3BodyMatchesETag(body, prior.ETag) {
 			continue
 		}
+		if s.s3DiskPathClaimedByOtherKey(ctx, dataDir, bucket, key, p) {
+			continue
+		}
 		_ = removeS3ObjectPath(bucketDir, p)
 		s3PruneEmptyDirs(filepath.Dir(p), bucketDir)
 	}
+}
+
+func (s *SQLiteStore) s3DiskPathClaimedByOtherKey(ctx context.Context, dataDir, bucket, excludeKey, absPath string) bool {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT object_key FROM s3_objects WHERE bucket = ? AND object_key != ?`, bucket, excludeKey,
+	)
+	if err != nil {
+		return true
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var otherKey string
+		if err := rows.Scan(&otherKey); err != nil {
+			return true
+		}
+		cands, err := s3ObjectDiskPathCandidates(dataDir, bucket, otherKey)
+		if err != nil {
+			continue
+		}
+		writePath, err := s3ObjectPathWrite(dataDir, bucket, otherKey)
+		if err != nil {
+			continue
+		}
+		for _, c := range append(cands, writePath) {
+			if c == absPath {
+				return true
+			}
+		}
+	}
+	return false
 }

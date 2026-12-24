@@ -91,34 +91,57 @@ func (s *SQLiteStore) PutObject(ctx context.Context, bucket, key string, body []
 	return s.persistObjectBytes(ctx, bucket, key, body, contentType, etag)
 }
 
+// s3TestHookBeforeObjectMetadata is set by tests to simulate failures between data commit and DB upsert.
+var s3TestHookBeforeObjectMetadata func() error
+
 func (s *SQLiteStore) persistObjectBytes(ctx context.Context, bucket, key string, body []byte, contentType, etag string) (S3Object, error) {
+	dataDir := s.S3DataDir()
 	prior, priorErr := s.HeadObject(ctx, bucket, key)
-	objectPath, err := s3ObjectPathWrite(s.S3DataDir(), bucket, key)
+	objectPath, err := s3ObjectPathWrite(dataDir, bucket, key)
 	if err != nil {
 		return S3Object{}, err
 	}
+
+	var priorBytes []byte
+	var priorResolved string
+	if priorErr == nil {
+		if p, resolveErr := resolveS3ObjectDiskPath(dataDir, bucket, key, prior.ETag, prior.Size, prior.UpdatedAt); resolveErr == nil {
+			priorResolved = p
+			priorBytes, _ = os.ReadFile(p)
+		}
+	}
+
 	tmpPath, err := s3StageObjectFile(objectPath, body)
 	if err != nil {
 		return S3Object{}, err
 	}
-	committed := false
+	fileCommitted := false
 	defer func() {
-		if !committed {
+		if !fileCommitted {
 			_ = os.Remove(tmpPath)
 		}
 	}()
 
-	now := time.Now().UTC()
-	versionID, err := s.upsertObjectMetadata(ctx, bucket, key, contentType, etag, int64(len(body)), now)
-	if err != nil {
-		return S3Object{}, err
-	}
 	if err := s3CommitObjectFile(tmpPath, objectPath); err != nil {
 		return S3Object{}, err
 	}
-	committed = true
+	fileCommitted = true
+
+	if s3TestHookBeforeObjectMetadata != nil {
+		if err := s3TestHookBeforeObjectMetadata(); err != nil {
+			s3RollbackObjectFileAfterFailedMetadata(objectPath, priorErr == nil, priorResolved, priorBytes)
+			return S3Object{}, err
+		}
+	}
+
+	now := time.Now().UTC()
+	versionID, err := s.upsertObjectMetadata(ctx, bucket, key, contentType, etag, int64(len(body)), now)
+	if err != nil {
+		s3RollbackObjectFileAfterFailedMetadata(objectPath, priorErr == nil, priorResolved, priorBytes)
+		return S3Object{}, err
+	}
 	if priorErr == nil {
-		s3RemovePriorAlternateLayouts(s.S3DataDir(), bucket, key, objectPath, prior)
+		s.s3RemovePriorAlternateLayouts(ctx, bucket, key, objectPath, prior)
 	}
 
 	return S3Object{
@@ -130,6 +153,18 @@ func (s *SQLiteStore) persistObjectBytes(ctx context.Context, bucket, key string
 		UpdatedAt:   now,
 		VersionID:   versionID,
 	}, nil
+}
+
+func s3RollbackObjectFileAfterFailedMetadata(writePath string, hadPrior bool, priorResolved string, priorBytes []byte) {
+	if hadPrior && priorResolved == writePath && len(priorBytes) > 0 {
+		_ = os.WriteFile(writePath, priorBytes, 0o644)
+		return
+	}
+	if hadPrior && priorResolved != writePath && priorResolved != "" {
+		_ = os.Remove(writePath)
+		return
+	}
+	_ = os.Remove(writePath)
 }
 
 // GetObject loads object metadata and bytes.

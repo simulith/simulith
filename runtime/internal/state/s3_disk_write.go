@@ -6,7 +6,7 @@ import (
 )
 
 // s3StageObjectFile writes body to a temp file in the destination directory.
-// Call s3CommitObjectFile after metadata is committed, then remove stale paths.
+// Call s3CommitObjectFile to replace the destination, then commit DB metadata.
 func s3StageObjectFile(objectPath string, body []byte) (tmpPath string, err error) {
 	dir := filepath.Dir(objectPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -32,14 +32,4 @@ func s3StageObjectFile(objectPath string, body []byte) (tmpPath string, err erro
 		return "", err
 	}
 	return tmpPath, nil
-}
-
-func s3CommitObjectFile(tmpPath, objectPath string) error {
-	if err := os.Rename(tmpPath, objectPath); err == nil {
-		return nil
-	}
-	if err := os.Remove(objectPath); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return os.Rename(tmpPath, objectPath)
 }
