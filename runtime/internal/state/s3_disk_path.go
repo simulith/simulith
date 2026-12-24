@@ -1,7 +1,10 @@
 package state
 
 import (
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
+	"runtime"
 	"strings"
 )
 
@@ -45,34 +48,32 @@ func s3EncodeDiskSegment(seg string) string {
 	return b.String()
 }
 
-// s3KeyAllowsLegacyDiskFallback reports whether it is safe to read or delete the
-// pre-encoding on-disk path for this key. Literal "%" segments can legacy-collide
-// with the encoded path of another key (e.g. "a%3Ab" vs "a:b" → both "a%3Ab").
-func s3KeyAllowsLegacyDiskFallback(key string) bool {
-	for _, seg := range s3SplitKeySegments(key) {
-		if strings.Contains(seg, "%") {
+func s3DiskEncodeSegments() bool {
+	return runtime.GOOS == "windows"
+}
+
+func s3BodyMatchesETag(body []byte, etag string) bool {
+	etag = strings.Trim(strings.TrimSpace(etag), `"`)
+	sum := md5.Sum(body)
+	return hex.EncodeToString(sum[:]) == etag
+}
+
+func s3MultipartCompositeETag(etag string) bool {
+	etag = strings.Trim(strings.TrimSpace(etag), `"`)
+	i := strings.LastIndex(etag, "-")
+	if i <= 0 {
+		return false
+	}
+	suffix := etag[i+1:]
+	if suffix == "" {
+		return false
+	}
+	for _, r := range suffix {
+		if r < '0' || r > '9' {
 			return false
 		}
 	}
 	return true
-}
-
-func s3ObjectDiskPathCandidates(dataDir, bucket, key string) ([]string, error) {
-	enc, err := s3ObjectPath(dataDir, bucket, key)
-	if err != nil {
-		return nil, err
-	}
-	if !s3KeyAllowsLegacyDiskFallback(key) {
-		return []string{enc}, nil
-	}
-	leg, err := s3ObjectPathLegacy(dataDir, bucket, key)
-	if err != nil {
-		return nil, err
-	}
-	if enc == leg {
-		return []string{enc}, nil
-	}
-	return []string{enc, leg}, nil
 }
 
 func s3SplitKeySegments(key string) []string {

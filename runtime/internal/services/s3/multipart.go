@@ -59,8 +59,12 @@ func (h *Handler) uploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
+	body, err := readDecodedObjectBody(r)
 	if err != nil {
+		if errors.Is(err, ErrMalformedAWSChunked) {
+			writeError(w, http.StatusBadRequest, "InvalidRequest", "malformed aws-chunked request body")
+			return
+		}
 		h.Logger.Error("s3 UploadPart read body failed", "uploadId", uploadID, "error", err)
 		writeError(w, http.StatusInternalServerError, "InternalError", "failed to read part body")
 		return

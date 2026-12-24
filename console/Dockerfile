@@ -14,5 +14,5 @@ RUN npm run build
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
-COPY LICENSE NOTICE /licenses/simulith/
+COPY LICENSE NOTICE THIRD_PARTY_LICENSES.md TRADEMARKS.md /licenses/simulith/
 EXPOSE 8080

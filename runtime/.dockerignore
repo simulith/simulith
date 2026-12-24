@@ -21,6 +21,10 @@ artifacts/
 
 # Docs, compose and tooling (not needed at build time)
 **/*.md
+!LICENSE
+!NOTICE
+!THIRD_PARTY_LICENSES.md
+!TRADEMARKS.md
 docs/
 dockerhub/
 examples/

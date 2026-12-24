@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simulith/simulith/runtime/internal/config"
@@ -916,6 +917,7 @@ type SQLiteStore struct {
 	statePath     string
 	s3DataDir     string // unique per :memory: store; empty uses S3DataDir() derivation
 	lambdaDataDir string // unique per :memory: store; empty uses LambdaDataDir() derivation
+	s3LayoutOnce  sync.Once
 }
 
 // OpenSQLite opens (or creates) a SQLite state database.

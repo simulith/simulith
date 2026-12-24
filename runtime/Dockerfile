@@ -43,7 +43,7 @@ RUN chown -R simulith:simulith /opt/simulith
 COPY --from=builder /simulith /usr/local/bin/simulith
 RUN chmod 755 /usr/local/bin/simulith
 
-COPY LICENSE NOTICE /licenses/simulith/
+COPY LICENSE NOTICE THIRD_PARTY_LICENSES.md TRADEMARKS.md /licenses/simulith/
 
 ENV SIMULITH_HOST=0.0.0.0
 ENV SIMULITH_PORT=4566

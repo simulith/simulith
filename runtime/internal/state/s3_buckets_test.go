@@ -19,9 +19,6 @@ func openS3TestStore(t *testing.T) *SQLiteStore {
 		t.Fatalf("OpenSQLite: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := store.EnsureS3Layout(context.Background()); err != nil {
-		t.Fatalf("EnsureS3Layout: %v", err)
-	}
 	return store
 }
 
@@ -74,6 +71,16 @@ func TestS3Store_deleteBucket_notFound(t *testing.T) {
 	store := openS3TestStore(t)
 	if err := store.DeleteBucket(context.Background(), "missing"); err != ErrS3BucketNotFound {
 		t.Fatalf("err = %v, want ErrS3BucketNotFound", err)
+	}
+}
+
+func TestS3Store_createBucket_rejectsUnsafeName(t *testing.T) {
+	t.Parallel()
+	store := openS3TestStore(t)
+	for _, name := range []string{"", "..", "foo/bar", `_blobs`, `bad..name`} {
+		if _, err := store.CreateBucket(context.Background(), name); err != ErrS3InvalidBucketName {
+			t.Fatalf("CreateBucket(%q) err = %v, want ErrS3InvalidBucketName", name, err)
+		}
 	}
 }
 

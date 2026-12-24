@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 )
@@ -44,8 +45,15 @@ func (s *SQLiteStore) S3DataDir() string {
 
 // EnsureS3Layout creates the on-disk object store root if missing.
 func (s *SQLiteStore) EnsureS3Layout(ctx context.Context) error {
-	_ = ctx
-	return os.MkdirAll(s.S3DataDir(), 0o755)
+	if err := os.MkdirAll(s.S3DataDir(), 0o755); err != nil {
+		return err
+	}
+	s.s3LayoutOnce.Do(func() {
+		if err := s.s3MaybeMigrateLinuxLiteralLayout(ctx); err != nil {
+			slog.Error("s3: linux literal path migration failed", "error", err)
+		}
+	})
+	return nil
 }
 
 // ClearS3 removes bucket and object metadata plus on-disk object files.

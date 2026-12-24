@@ -1,5 +1,10 @@
 node_modules
 dist
+**/*.md
+!LICENSE
+!NOTICE
+!THIRD_PARTY_LICENSES.md
+!TRADEMARKS.md
 .git
 .e2e-state
 test-results

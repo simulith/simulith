@@ -15,6 +15,12 @@ var (
 	ErrS3ObjectNotFound = errors.New("s3 object not found")
 	// ErrS3InvalidObjectKey is returned when an object key is empty or unsafe.
 	ErrS3InvalidObjectKey = errors.New("s3 invalid object key")
+	// ErrS3InvalidBucketName is returned when a bucket name is unsafe on disk.
+	ErrS3InvalidBucketName = errors.New("s3 invalid bucket name")
+	// ErrS3DiskPathCollision is returned when a write targets a path owned by another object key.
+	ErrS3DiskPathCollision = errors.New("s3 disk path collision")
+	// ErrS3RangeReadInconsistent is returned when object bytes change during a ranged read.
+	ErrS3RangeReadInconsistent = errors.New("s3 ranged read inconsistent")
 	// ErrS3UploadNotFound is returned when a multipart upload id is unknown.
 	ErrS3UploadNotFound = errors.New("s3 multipart upload not found")
 	// ErrS3InvalidPartNumber is returned when part number is out of range.
@@ -134,6 +140,7 @@ type S3Store interface {
 	PutObject(ctx context.Context, bucket, key string, body []byte, contentType string) (S3Object, error)
 	GetObject(ctx context.Context, bucket, key string) (S3Object, []byte, error)
 	HeadObject(ctx context.Context, bucket, key string) (S3Object, error)
+	ReadS3ObjectRange(ctx context.Context, bucket string, obj S3Object, start, end int64) ([]byte, error)
 	DeleteObject(ctx context.Context, bucket, key string) error
 	CopyObject(ctx context.Context, destBucket, destKey, srcBucket, srcKey string) (S3Object, error)
 	DeleteObjects(ctx context.Context, bucket string, objects []S3DeleteObject) ([]S3DeleteObject, error)

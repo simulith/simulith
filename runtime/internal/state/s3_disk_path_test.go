@@ -35,6 +35,9 @@ func Test_s3EncodeDiskSegment_colons(t *testing.T) {
 }
 
 func TestS3Store_putObject_windowsUnsafeKeySegments(t *testing.T) {
+	if !s3DiskEncodeSegments() {
+		t.Skip("Windows-only percent-encoded disk paths")
+	}
 	t.Parallel()
 	ctx := context.Background()
 	store := openS3TestStore(t)

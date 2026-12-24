@@ -211,36 +211,10 @@ func (s *SQLiteStore) putObjectWithETag(ctx context.Context, bucket, key string,
 		return S3Object{}, err
 	}
 
-	objectPath, err := s3ObjectPath(s.S3DataDir(), bucket, key)
-	if err != nil {
-		return S3Object{}, err
-	}
-	if err := os.MkdirAll(filepath.Dir(objectPath), 0o755); err != nil {
-		return S3Object{}, err
-	}
-	if err := os.WriteFile(objectPath, body, 0o644); err != nil {
-		return S3Object{}, err
-	}
-
 	if strings.TrimSpace(contentType) == "" {
 		contentType = defaultObjectContentType
 	}
-	now := time.Now().UTC()
-
-	versionID, err := s.upsertObjectMetadata(ctx, bucket, key, contentType, etag, int64(len(body)), now)
-	if err != nil {
-		return S3Object{}, err
-	}
-
-	return S3Object{
-		Bucket:      bucket,
-		Key:         key,
-		ContentType: contentType,
-		ETag:        etag,
-		Size:        int64(len(body)),
-		VersionID:   versionID,
-		UpdatedAt:   now,
-	}, nil
+	return s.persistObjectBytes(ctx, bucket, key, body, contentType, etag)
 }
 
 func newMultipartUploadID() (string, error) {

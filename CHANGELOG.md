@@ -4,6 +4,24 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.407.1] - 2026-12-24
+
+### Fixed
+
+- **S3 aws-chunked uploads:** Decode `Content-Encoding: aws-chunked` and `STREAMING-*` `x-amz-content-sha256` bodies on PutObject and UploadPart; stored bytes and ETags match decoded content-length. Malformed framing is rejected instead of stored as object data.
+- **S3 Range requests:** `GetObject` and `HeadObject` honor `Range` for partial content (fixes corrupted `aws s3 cp` downloads for objects larger than the CLI multipart threshold).
+- **S3 CopyObject:** `x-amz-copy-source` keys may contain `?`; only an unencoded `?versionId=` query suffix is stripped (other `?` characters stay in the key).
+- **S3 GetObjectTagging:** Untagged objects return HTTP 200 with an empty `TagSet` (matches AWS), instead of `NoSuchTagSet` errors during metadata walks. **UploadPartCopy is still not implemented** — `aws s3 cp` for objects above the CLI multipart threshold (about 8 MB), within the same bucket or across buckets, may fail or use client fallbacks that Simulith does not fully emulate; copy smaller objects or use single-part uploads where needed.
+- **S3 disk paths:** New writes use literal `<datadir>/<bucket>/<key>` on Linux/Docker (v0.406.2 style) and percent-encoded segments on native Windows when required. On Linux/Docker, **one-time startup migration** (first S3 layout ensure per process) renames v0.407.0 percent-encoded object **files** to literal paths when safe; clashes (object file vs key prefix, e.g. `t:x` vs `t:x/y`, or `d:1` vs `d%3A1/f`) are **skipped with a warning** — dual-path reads keep working. After a successful rename, empty encoded parent directories are removed so `DeleteBucket` can succeed. **Downgrading to v0.407.0** after migration may not see objects that were moved to literal paths. **PutObject** returns **409 Conflict** when the target path is the on-disk file another key resolves to (including v0.407.0 encoded paths while a stale v0.406.2 literal copy still exists). Reads and deletes on **every OS** try both layouts; writes and deletes refuse paths claimed by another key. PutObject commits bytes before metadata (Windows `MoveFileEx` replace); ranged reads retry once or return `PreconditionFailed` if the file changes mid-read.
+- **S3 DeleteBucket:** Rejects delete when the bucket directory still contains any files, even if metadata counts are zero.
+- **S3 bucket names:** Reject empty names, `..`, `_blobs`, and path separators at the state layer to avoid unsafe on-disk paths.
+- **Distribution:** Runtime and Console container images include `THIRD_PARTY_LICENSES.md` and `TRADEMARKS.md` alongside `NOTICE`.
+- **Serverless example:** README documents only what `serverless deploy` and `serverless info --verbose` actually print.
+
+### Changed
+
+- **Data note:** Objects uploaded with affected AWS CLI / SDK v3 streaming clients on Simulith ≤ v0.407.0 may already be stored with aws-chunked framing in the payload; they must be **re-uploaded** after upgrading.
+
 ## [0.407.0] - 2026-12-23
 
 First public source release in [simulith/simulith](https://github.com/simulith/simulith) under the [Apache License 2.0](LICENSE). Binaries and images continue from the `v0.406.2` line published via [simulith/setup-action](https://github.com/simulith/setup-action/releases); earlier release notes remain on that repository.

@@ -111,6 +111,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.copyObject(w, r)
 	case isPutObjectRequest(r):
 		h.putObject(w, r)
+	case isGetObjectTaggingRequest(r):
+		h.getObjectTagging(w, r)
 	case isGetObjectRequest(r):
 		h.getObject(w, r)
 	case isHeadObjectRequest(r):
