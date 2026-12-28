@@ -4,6 +4,8 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.407.3] - 2026-12-28
+
 ### Changed
 
 - **serverless-simulith:** `serverless` is now an optional peer dependency, so installing the plugin no longer pulls the Serverless CLI by itself.
