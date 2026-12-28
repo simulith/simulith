@@ -4,6 +4,15 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+- **macOS build:** The S3 on-disk layout migration compiles on macOS again.
+- **S3 keys containing `%`:** Objects written by v0.406.2 with a `%` in the key, which v0.407.0 could not read on Linux and Docker, are readable again.
+
+### Changed
+
+- **v0.407.1 was tagged but never published**, because its macOS build failed. This release includes everything listed under 0.407.1 below.
+
 ## [0.407.1] - 2026-12-24
 
 ### Fixed

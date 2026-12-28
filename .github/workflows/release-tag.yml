@@ -1,0 +1,73 @@
+name: Release tag
+
+# Merging a "Release vX.Y.Z" pull request (scripts/release.mjs prepare) creates the
+# tag and starts release.yml on it. A tag created with GITHUB_TOKEN does not trigger
+# `on: push: tags`, so the workflows are dispatched explicitly and never run twice.
+
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag and start release
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PUBLISH: ${{ vars.RELEASE_PUBLISH == 'true' }}
+      SYNC_DOCS: ${{ vars.DOCS_MIRROR_SYNC == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Release files agree with the branch name
+        id: version
+        run: |
+          version=$(node scripts/release.mjs check)
+          if [ "$HEAD_REF" != "release/v${version}" ]; then
+            echo "::error::Branch $HEAD_REF does not match version $version"
+            exit 1
+          fi
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Create tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          if [ -z "$existing" ]; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$MERGE_SHA" --silent
+            echo "Created $TAG at $MERGE_SHA"
+          elif [ "$existing" = "$MERGE_SHA" ]; then
+            echo "$TAG already points at $MERGE_SHA"
+          else
+            echo "::error::$TAG already exists at $existing. Tags are never moved; release a new version."
+            exit 1
+          fi
+
+      - name: Start the release
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh workflow run release.yml --ref "$TAG" -f publish="$PUBLISH"
+          if [ "$SYNC_DOCS" = "true" ]; then
+            gh workflow run sync-simulith-docs.yml --ref "$TAG" -f publish=true
+          fi
+          echo "Started release for $TAG (publish=$PUBLISH, docs=$SYNC_DOCS)" >> "$GITHUB_STEP_SUMMARY"

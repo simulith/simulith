@@ -1,0 +1,74 @@
+name: Sync simulith-docs
+
+# Publishes the docs mirror to simulith/simulith-docs. Started by release-tag.yml
+# for each release when the DOCS_MIRROR_SYNC variable is `true`, or by hand.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Push the mirror to simulith/simulith-docs (needs SIMULITH_DOCS_SYNC_TOKEN)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Queue rather than cancel: the publish step pushes to another repository.
+concurrency:
+  group: sync-simulith-docs
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Build and publish mirror
+    runs-on: ubuntu-latest
+    env:
+      DOCS_REPO: simulith/simulith-docs
+      DOCS_BRANCH: main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build docs mirror
+        working-directory: runtime
+        run: bash scripts/build-docs-mirror.sh
+
+      - name: Smoke — files, hygiene, internal links
+        working-directory: runtime
+        run: bash scripts/smoke-docs-mirror.sh
+
+      - name: Require token
+        if: inputs.publish
+        env:
+          DOCS_SYNC_TOKEN: ${{ secrets.SIMULITH_DOCS_SYNC_TOKEN }}
+        run: |
+          if [ -z "$DOCS_SYNC_TOKEN" ]; then
+            echo "::error::Missing secret SIMULITH_DOCS_SYNC_TOKEN (Contents write on ${DOCS_REPO}). See RELEASING.md."
+            exit 1
+          fi
+
+      - name: Check out simulith-docs
+        if: inputs.publish
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.DOCS_REPO }}
+          ref: ${{ env.DOCS_BRANCH }}
+          token: ${{ secrets.SIMULITH_DOCS_SYNC_TOKEN }}
+          path: simulith-docs
+
+      - name: Push mirror
+        if: inputs.publish
+        run: |
+          set -euo pipefail
+          # The mirror has no .git; without the exclude, --delete would remove the checkout's.
+          rsync -a --delete --exclude '.git' runtime/dist/simulith-docs-mirror/ simulith-docs/
+          cd simulith-docs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "No changes to publish."
+            exit 0
+          fi
+          git commit -m "docs: sync from simulith ${GITHUB_SHA:0:7} (${GITHUB_REF_NAME})"
+          git push origin "HEAD:${DOCS_BRANCH}"
