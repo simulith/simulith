@@ -4,6 +4,8 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.407.2] - 2026-12-28
+
 ### Fixed
 
 - **macOS build:** The S3 on-disk layout migration compiles on macOS again.
