@@ -65,3 +65,8 @@ Panels and supported operations: [Console guide](https://github.com/simulith/sim
 - **Documentation:** [simulith/simulith-docs](https://github.com/simulith/simulith-docs) — [Console](https://github.com/simulith/simulith-docs/blob/main/console.md) · [Console workshop](https://github.com/simulith/simulith-docs/blob/main/console-workshop.md) · [Quickstart](https://github.com/simulith/simulith-docs/blob/main/quickstart.md)
 - **Product site:** [simulith.dev](https://simulith.dev)
 - **Runtime image:** [simulith/simulith](https://hub.docker.com/r/simulith/simulith)
+
+## Open source
+
+- **Source:** [github.com/simulith/simulith](https://github.com/simulith/simulith) (`console/` in the same repository)
+- **License:** [Apache License 2.0](https://github.com/simulith/simulith/blob/main/LICENSE)

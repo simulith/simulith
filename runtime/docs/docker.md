@@ -2,7 +2,7 @@
 
 Docker reference for the Simulith runtime. For first-time onboarding, see [quickstart.md](quickstart.md).
 
-> **Releases (versioned images + binaries):** see [RELEASING.md](../../RELEASING.md) — tag-driven pipeline, multi-arch image, smoke and gated publishing.
+> **Releases (versioned images + binaries):** built from the open-source [simulith/simulith](https://github.com/simulith/simulith) repository — tag-driven pipeline, multi-arch image, smoke and gated publishing. Maintainer notes: [RELEASING.md](../../RELEASING.md).
 
 > **Docker Hub overviews (source):** [`../dockerhub/README.md`](../dockerhub/README.md) — copy-paste README for `simulith/simulith` and `simulith/console`.
 
