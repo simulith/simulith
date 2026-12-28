@@ -4,7 +4,7 @@ Releases are cut from this repository by the Lead Maintainer (see [GOVERNANCE.md
 
 ## What a release produces
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) runs on a pushed `v*` tag, or on manual **workflow_dispatch**:
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs when a release pull request is merged, on a pushed `v*` tag, or on manual **workflow_dispatch**:
 
 | Job | Needs | Output |
 | --- | --- | --- |
@@ -30,9 +30,11 @@ Secrets and variables (repository settings → Secrets and variables → Actions
 | --- | --- | --- |
 | `RELEASE_PUBLISH` | variable | Gate publish jobs on tag push |
 | `RELEASE_GHCR_MIRROR` | variable | Optional GHCR mirror |
+| `DOCS_MIRROR_SYNC` | variable | Sync `simulith/simulith-docs` on each release |
 | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | secrets | Image push and Hub overview sync (token needs repository write) |
 | `NPM_TOKEN` | secret | `serverless-simulith` publish (skipped with a warning when unset) |
 | `SIMULITH_SETUP_ACTION_TOKEN` | secret | Push to `simulith/setup-action` (skipped with a warning when unset) |
+| `SIMULITH_DOCS_SYNC_TOKEN` | secret | Push to `simulith/simulith-docs` (Contents write on that repository only) |
 | `RELEASE_PLEASE_TOKEN` | secret, optional | Token used for the GitHub Release instead of `GITHUB_TOKEN` |
 
 Fork pull requests never receive these secrets, and CI does not need them.
@@ -51,22 +53,29 @@ Use any branch ref (for example `main`); a `v*` tag is **not** required. The wor
 
 ## Cutting a release
 
-1. Make sure `main` is green.
-2. Move the `## [Unreleased]` notes in [CHANGELOG.md](CHANGELOG.md) under a new `## [X.Y.Z] - YYYY-MM-DD` heading. The release job copies that section into the GitHub Release notes.
-3. Append a row for the release in [runtime/docs/parity-release-history.md](runtime/docs/parity-release-history.md) (same facts as [aws-parity-overview.md](runtime/docs/aws-parity-overview.md); do not guess counts).
-4. Update version pins in docs: `bash runtime/scripts/bump-setup-action-pins.sh vX.Y.Z`, and `"version"` in `console/package.json` (run `npm install` in `console/` so `package-lock.json` matches). Fix any remaining version pins the script does not rewrite (for example `SIMULITH_VERSION=` in Docker Hub READMEs).
-5. Open a pull request with those changes and merge it.
-6. Tag the merge commit and push the tag (signed tag if you have a key; otherwise an annotated tag):
+1. Make sure `main` is green, then run (needs a clean tree and an authenticated `gh`):
 
    ```bash
-   git tag -s vX.Y.Z -m "vX.Y.Z"    # preferred when a signing key is configured
-   # git tag -a vX.Y.Z -m "vX.Y.Z"  # use when you do not sign tags
-   git push origin vX.Y.Z
+   node scripts/release.mjs prepare --dry-run   # optional: version and notes only
+   node scripts/release.mjs prepare
    ```
 
-7. Watch the **Release** workflow. With `RELEASE_PUBLISH=true`, images and the GitHub Release go public. Re-running publish jobs is safe: the GitHub Release is edited in place and npm skips an existing version.
+   It opens the **Release vX.Y.Z** pull request with the changelog, version pins, and [parity history](runtime/docs/parity-release-history.md) updated. Notes come from `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), or from the commit subjects when that section is empty.
+2. Review the pull request and merge it. **With `RELEASE_PUBLISH=true` the merge publishes the release.** [`release-tag.yml`](.github/workflows/release-tag.yml) creates the tag and starts the **Release** workflow on it, plus the docs mirror when `DOCS_MIRROR_SYNC=true`.
 
-Versioning follows semantic versioning on the `0.x` line: a new feature bumps the minor version, a fix bumps the patch version.
+Versioning follows semantic versioning on the `0.x` line: a `feat:` commit or a breaking change (`!`) since the last tag bumps the minor version, anything else bumps the patch version. Override with `--bump minor`, `--bump patch`, or `--version X.Y.Z`.
+
+### If a release fails
+
+- **Flaky step:** re-run the failed jobs. Publishing is safe to repeat: the GitHub Release is edited in place and npm skips an existing version.
+- **Broken code:** fix it on `main` and release the next patch version. Never move or reuse a tag.
+- **Tag exists but Release did not start:** `gh workflow run release.yml --ref vX.Y.Z -f publish=true`.
+
+Pushing a `v*` tag by hand still works and follows the same publishing gate.
+
+## Docs mirror
+
+[`sync-simulith-docs.yml`](.github/workflows/sync-simulith-docs.yml) publishes `runtime/docs/` to `simulith/simulith-docs`. To run it without a release: `gh workflow run sync-simulith-docs.yml --ref main -f publish=true`. Leave `publish` off to only build and check the mirror.
 
 ## Docker Hub overviews only
 

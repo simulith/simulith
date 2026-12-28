@@ -68,16 +68,26 @@ jobs:
           fi
           echo "publishing=${publishing}" >> "$GITHUB_OUTPUT"
 
-      - name: Detect product and plugin changes since previous tag
+      # Compared with the last *published* release, not the previous tag: a tag whose
+      # release failed must not hide its changes from the next one.
+      - name: Detect product and plugin changes since the last release
         id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "product=true" >> "$GITHUB_OUTPUT"
-            echo "plugin=true" >> "$GITHUB_OUTPUT"
-            echo "Manual run — build product artifacts and allow npm publish."
-            exit 0
+          case "${GITHUB_REF}" in
+            refs/tags/v[0-9]*) ;;
+            *)
+              echo "product=true" >> "$GITHUB_OUTPUT"
+              echo "plugin=true" >> "$GITHUB_OUTPUT"
+              echo "Rehearsal from a branch — build every product artifact."
+              exit 0
+              ;;
+          esac
+          prev=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ "$prev" = "${GITHUB_REF_NAME}" ] || ! git merge-base --is-ancestor "$prev" HEAD 2>/dev/null; then
+            prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
           fi
-          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
           if [ -z "$prev" ]; then
             echo "product=true" >> "$GITHUB_OUTPUT"
             echo "plugin=true" >> "$GITHUB_OUTPUT"
