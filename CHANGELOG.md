@@ -4,6 +4,11 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+- **serverless-simulith:** `serverless` is now an optional peer dependency, so installing the plugin no longer pulls the Serverless CLI by itself.
+- **hello-serverless example:** uses the maintained `osls` v3 CLI instead of the discontinued `serverless` package, which removes the vulnerable `decompress` and `simple-git` packages. Requires Node.js 20.19 or later.
+
 ## [0.407.2] - 2026-12-28
 
 ### Fixed
