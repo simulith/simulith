@@ -147,3 +147,8 @@ Full operation list: [Compatibility matrix](https://github.com/simulith/simulith
 - **Documentation:** [simulith/simulith-docs](https://github.com/simulith/simulith-docs) — [Quickstart](https://github.com/simulith/simulith-docs/blob/main/quickstart.md) · [GitHub Actions](https://github.com/simulith/simulith-docs/blob/main/github-actions.md) · [Compatibility matrix](https://github.com/simulith/simulith-docs/blob/main/compatibility-matrix.md)
 - **Product site:** [simulith.dev](https://simulith.dev) — [Using Simulith](https://simulith.dev/#using-simulith)
 - **Console image:** [simulith/console](https://hub.docker.com/r/simulith/console)
+
+## Open source
+
+- **Source:** [github.com/simulith/simulith](https://github.com/simulith/simulith) — runtime, Console, examples, and release pipelines
+- **License:** [Apache License 2.0](https://github.com/simulith/simulith/blob/main/LICENSE)

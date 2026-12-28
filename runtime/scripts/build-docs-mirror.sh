@@ -117,6 +117,9 @@ Public mirror of Simulith **user documentation** and **runnable examples**.
 | Resource | Link |
 | --- | --- |
 | Product site | [simulith.dev](https://simulith.dev) |
+| Source code | [simulith/simulith](https://github.com/simulith/simulith) (Apache-2.0) |
+| License | [LICENSE](LICENSE) in this mirror · full text in the [product repo](https://github.com/simulith/simulith/blob/main/LICENSE) |
+| Contributing | [CONTRIBUTING.md](https://github.com/simulith/simulith/blob/main/CONTRIBUTING.md) in the product repo (not mirrored here) |
 | Docker Hub | [simulith/simulith](https://hub.docker.com/r/simulith/simulith) · [simulith/console](https://hub.docker.com/r/simulith/console) |
 | This repo | \`simulith/simulith-docs\` — read-only mirror |
 
