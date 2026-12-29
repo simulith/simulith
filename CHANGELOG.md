@@ -4,6 +4,10 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- **Console:** The browser tab uses the Simulith brand favicon.
+
 ### Changed
 
 - **Public docs and Docker Hub:** Open-source messaging — links to [simulith/simulith](https://github.com/simulith/simulith), Apache-2.0, and contributing guidance in quickstart, using-simulith, the simulith-docs mirror index, and Hub overviews.
