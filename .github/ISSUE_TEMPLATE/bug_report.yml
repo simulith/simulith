@@ -1,0 +1,79 @@
+name: Bug report
+description: Something does not match AWS or Simulith crashes when you expected it to work.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please include only what is needed to reproduce it.
+
+        When you paste CLI, SDK, Terraform, or log output, **redact** real 12-digit AWS account IDs (use `123456789012`), ARNs, queue URLs, secrets, and access keys.
+
+  - type: input
+    id: simulith-version
+    attributes:
+      label: Simulith version
+      description: Output of `simulith version`, or the Docker image tag you use (for example `simulith/simulith:latest`).
+      placeholder: simulith 0.x.x or simulith/simulith:tag
+    validations:
+      required: true
+
+  - type: dropdown
+    id: how-run
+    attributes:
+      label: How you run Simulith
+      options:
+        - Docker
+        - Docker Compose
+        - Binary
+        - Built from source
+        - GitHub Action
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: operating-system
+    attributes:
+      label: Operating system
+      description: OS and version (for example Ubuntu 24.04, macOS 15, Windows 11).
+      placeholder: Windows 11 / macOS 15 / Ubuntu 24.04
+    validations:
+      required: true
+
+  - type: textarea
+    id: aws-call
+    attributes:
+      label: Exact AWS CLI, SDK, or Terraform call
+      description: The full command, API request, or Terraform resource/block that shows the problem.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: simulith-response
+    attributes:
+      label: Response from Simulith
+      description: Status code, error message, or response body you received.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: aws-response
+    attributes:
+      label: What AWS returns for the same call (optional)
+      description: Same call against a real AWS account or region, if you have it. Helps confirm expected behaviour.
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra-logs
+    attributes:
+      label: Extra logs (optional)
+      description: Simulith server logs or other context. Redact secrets and account-specific values.
+      render: shell
+    validations:
+      required: false

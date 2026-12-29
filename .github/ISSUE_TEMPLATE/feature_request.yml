@@ -1,0 +1,60 @@
+name: Feature request
+description: Ask for support for an AWS service, operation, or behaviour Simulith does not cover yet.
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe what you need before writing a large change. **New features need a clear "yes" from the maintainer** before you invest in a big implementation.
+
+        There are no promised response times; one maintainer works on Simulith part time.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Your workflow, test, or integration goal (not only the API name).
+    validations:
+      required: true
+
+  - type: input
+    id: aws-service-operation
+    attributes:
+      label: AWS service and operation
+      description: For example `dynamodb:PutItem` or `sqs:ReceiveMessage`.
+      placeholder: service:OperationName
+    validations:
+      required: true
+
+  - type: dropdown
+    id: matrix-listed
+    attributes:
+      label: Does the compatibility matrix list this?
+      description: See the [compatibility matrix](https://github.com/simulith/simulith/blob/main/runtime/docs/compatibility-matrix.md) (also in [simulith-docs](https://github.com/simulith/simulith-docs)).
+      options:
+        - "Yes, listed as supported or partial"
+        - "Yes, listed as not supported or planned"
+        - "No, not listed"
+        - "Not sure"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: willing-to-implement
+    attributes:
+      label: Do you want to implement this yourself?
+      options:
+        - "Yes, I can open a pull request"
+        - "No, I am asking for someone else to build it"
+        - "Maybe, after maintainer agrees"
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Links to AWS docs, sample Terraform, or constraints.
+    validations:
+      required: false

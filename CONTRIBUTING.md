@@ -6,6 +6,51 @@ The default integration branch is **`main`**. Open pull requests against `main`.
 
 AI-assisted contributions are welcome; you must understand, test, and take responsibility for what you submit.
 
+## How to send a change
+
+1. **Fork and clone** the repository.
+2. **Create a branch** from `main` for your change.
+3. **Make the change** with tests (see [Development setup](#development-setup) and the [Pull request checklist](#pull-request-checklist)).
+4. **Commit** with DCO sign-off: `git commit -s`.
+5. **Push** to your fork and **open a pull request** against `main`. Use a **pull request title** in conventional form (`feat:`, `fix:`, `docs:`, and similar); merged pull requests are squash-merged, so that title becomes the commit on `main`.
+
+With [GitHub CLI](https://cli.github.com/):
+
+```bash
+gh repo fork simulith/simulith --clone
+cd simulith
+git switch -c my-change main
+# edit, test, then:
+git commit -s -m "fix: dynamodb support ReturnValuesOnConditionCheckFailure"
+git push -u origin my-change
+gh pr create --base main --title "fix: dynamodb support ReturnValuesOnConditionCheckFailure"
+```
+
+Without `gh`, fork the repository on GitHub, then clone your fork and add `upstream`:
+
+```bash
+git clone https://github.com/YOUR_USER/simulith.git
+cd simulith
+git remote add upstream https://github.com/simulith/simulith.git
+```
+
+For the branch, commits, and push, the rest is the same as above; open the pull request from the GitHub page.
+
+**CI for outside contributors:** GitHub Actions checks on pull requests from forks stay **pending** until a maintainer approves the workflow run. That is normal; it does not mean the change is ignored.
+
+| Kind of change | Open an issue first? |
+| --- | --- |
+| New AWS service or operation | Yes |
+| New feature | Yes |
+| Large refactor | Yes |
+| Bug fix | No |
+| Docs | No |
+| Tests | No |
+
+For rows marked **Yes**, wait for a clear "yes" from the maintainer before writing a lot of code.
+
+You do **not** need access to a real AWS account to contribute. The maintainer compares behaviour against AWS when it matters for review.
+
 ## Maintenance reality
 
 - Simulith has **one maintainer** who works on it **part time, roughly 4 hours a week**.
@@ -17,8 +62,7 @@ AI-assisted contributions are welcome; you must understand, test, and take respo
 
 ## Before you start
 
-- **Bug reports:** include the Simulith version (`simulith version`), how you run it (Docker or binary), the exact AWS CLI/SDK/Terraform call, the response you got, and what AWS returns for the same call if you know it. When you paste CLI or SDK output, **redact** real 12-digit account IDs (use `123456789012`) and scrub ARNs or queue URLs that embed your account.
-- **New features or services:** open an issue first and wait for a "yes" before writing a lot of code.
+- **Bugs and feature ideas:** use the [issue templates](https://github.com/simulith/simulith/issues/new/choose) on GitHub (they ask for version, reproduction steps, and redacted output).
 - **Security issues:** do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Development setup

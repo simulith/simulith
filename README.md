@@ -51,7 +51,7 @@ In GitHub Actions use the [setup action](setup-action/README.md): `uses: simulit
 
 Simulith is developed in the open in this repository by a single maintainer, part time. There are **no guaranteed response times**. Bug reports with a reproduction are the most useful contribution. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a large pull request, and [GOVERNANCE.md](GOVERNANCE.md) for how decisions are made.
 
-- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) (pull requests target **`main`**; DCO sign-off required)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) (pull requests target **`main`**; DCO sign-off required) · [Issues](https://github.com/simulith/simulith/issues)
 - Governance: [GOVERNANCE.md](GOVERNANCE.md) · Maintainers: [MAINTAINERS.md](MAINTAINERS.md)
 - Security: [SECURITY.md](SECURITY.md)
 - Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
