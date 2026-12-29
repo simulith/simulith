@@ -25,7 +25,7 @@ Simulith is **maintained by one person, part time**. There are no guaranteed res
 ## How decisions are made
 
 - **Day to day: lazy consensus.** A pull request that passes CI and gets an approving review from someone responsible for that area can be merged if nobody raises an objection.
-- **Contested changes** are discussed in the open, in the pull request, the issue, or GitHub Discussions. People should explain trade-offs and try to converge. If they cannot, the Lead Maintainer makes the call and writes down why.
+- **Contested changes** are discussed in the open, in the pull request or the issue. People should explain trade-offs and try to converge. If they cannot, the Lead Maintainer makes the call and writes down why.
 - **Governance, license, trademark, and release infrastructure** are decided by the Lead Maintainer.
 
 ## Compatibility principle
