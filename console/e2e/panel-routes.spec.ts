@@ -29,6 +29,14 @@ const PANEL_ROUTES: { to: string; heading: string }[] = [
   { to: '/cloudfront', heading: 'CloudFront' },
 ];
 
+test('console tab uses the Simulith brand favicon', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg');
+  const favicon = await page.request.get('/favicon.svg');
+  expect(favicon.ok()).toBeTruthy();
+  expect(await favicon.text()).toContain('aria-label="Simulith"');
+});
+
 test.describe('panel route shells', () => {
   for (const { to, heading } of PANEL_ROUTES) {
     test(`${to} renders ${heading}`, async ({ page }) => {
