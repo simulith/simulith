@@ -1,7 +1,7 @@
 {
   "name": "simulith-console",
   "private": true,
-  "version": "0.408.0",
+  "version": "0.408.1",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -14,9 +14,9 @@ docker run --rm -p 4566:4566 simulith/simulith:latest
 curl http://127.0.0.1:4566/health   # {"status":"ok"}
 ```
 
-Pin a version: `simulith/simulith:0.408.0` (binaries: [GitHub Releases](https://github.com/simulith/setup-action/releases)). **`latest`** tracks the newest release.
+Pin a version: `simulith/simulith:0.408.1` (binaries: [GitHub Releases](https://github.com/simulith/setup-action/releases)). **`latest`** tracks the newest release.
 
-**CI:** [GitHub Actions](https://github.com/simulith/simulith-docs/blob/main/github-actions.md) — `uses: simulith/setup-action@v0.408.0`.
+**CI:** [GitHub Actions](https://github.com/simulith/simulith-docs/blob/main/github-actions.md) — `uses: simulith/setup-action@v0.408.1`.
 
 ---
 
@@ -44,7 +44,7 @@ Open **http://localhost:9080** · Health: `curl http://127.0.0.1:9080/runtime/he
 **Compose (published images, Console on :9080):**
 
 ```bash
-SIMULITH_VERSION=0.408.0 docker compose \
+SIMULITH_VERSION=0.408.1 docker compose \
   -f docker-compose.all-in-one.published.yml \
   -f docker-compose.all-in-one.sidecar.yml up -d
 ```
