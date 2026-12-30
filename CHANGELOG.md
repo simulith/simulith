@@ -4,6 +4,10 @@ All notable changes to Simulith are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+- **Console:** The browser tab favicon uses an **S** for Simulith.
+
 ## [0.408.0] - 2026-12-29
 
 ### Added
