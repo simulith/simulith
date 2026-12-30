@@ -34,7 +34,9 @@ test('console tab uses the Simulith brand favicon', async ({ page }) => {
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg');
   const favicon = await page.request.get('/favicon.svg');
   expect(favicon.ok()).toBeTruthy();
-  expect(await favicon.text()).toContain('aria-label="Simulith"');
+  const svg = await favicon.text();
+  expect(svg).toContain('aria-label="Simulith"');
+  expect(svg).not.toContain('M8 22V10h3.2v4.8L16 10h3.8l-5.2 6.2L20.5 22H16l-3.8-5.2L8 22z');
 });
 
 test.describe('panel route shells', () => {
