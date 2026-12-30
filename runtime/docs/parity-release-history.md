@@ -4,7 +4,7 @@ Time series of **API ops available** and **verify coverage** from [aws-parity-ov
 
 > Snapshots are recorded automatically at each product release.
 
-Last updated: 2026-12-29.
+Last updated: 2026-12-30.
 
 ## Summary table
 
@@ -428,6 +428,7 @@ Last updated: 2026-12-29.
 | v0.407.2 | 2026-12-28 | 262 | — | — | 24 |
 | v0.407.3 | 2026-12-28 | 262 | — | — | 24 |
 | v0.408.0 | 2026-12-29 | 262 | — | — | 24 |
+| v0.408.1 | 2026-12-30 | 262 | — | — | 24 |
 
 ## Notes
 
